@@ -132,8 +132,18 @@
     },
     boot.modules || {}
   );
-  let currentUpdateStatus =
-    !IS_SWARM_PLUGIN_FRAME && boot.updateStatus && typeof boot.updateStatus === 'object' ? boot.updateStatus : null;
+  let currentUpdateStatus = !IS_SWARM_PLUGIN_FRAME
+    ? boot.preserveUpdateUiDuringCommit &&
+      window.__ag_cached_update_status &&
+      typeof window.__ag_cached_update_status === 'object'
+      ? window.__ag_cached_update_status
+      : boot.updateStatus && typeof boot.updateStatus === 'object'
+        ? boot.updateStatus
+        : null
+    : null;
+  if (!IS_SWARM_PLUGIN_FRAME && currentUpdateStatus) {
+    window.__ag_cached_update_status = currentUpdateStatus;
+  }
   let updateChangelogOpen = false;
   let updateCopyTimer = null;
   let updateCopyDone = false;
@@ -791,6 +801,7 @@
       document.querySelectorAll('[data-ag-lang-row="1"]').forEach((el) => el.remove());
       document.querySelectorAll('[data-ag-patch-update-row="1"], [data-ag-patch-update-drawer="1"], [data-ag-update-nav-dot="1"]').forEach((el) => el.remove());
       window.__ag_on_update_status = null;
+      window.__ag_cached_update_status = null;
       if (document.documentElement) { document.documentElement.removeAttribute('data-ag-lang'); document.documentElement.removeAttribute('data-ag-font-mode'); }
       document.querySelectorAll('button[data-ag-warm-night-btn], button[data-ag-morandi-btn], button[data-ag-meadow-btn], button[data-ag-forest-night-btn]').forEach((el) => el.remove());
       document.querySelectorAll('svg[data-ag-agy-logo="1"], svg[data-ag-claude-spark="1"]').forEach((el) => el.remove());
@@ -2251,6 +2262,7 @@
   window.__ag_on_update_status = (nextStatus) => {
     if (IS_SWARM_PLUGIN_FRAME || !nextStatus || typeof nextStatus !== 'object') return;
     currentUpdateStatus = nextStatus;
+    window.__ag_cached_update_status = nextStatus;
     try {
       if (typeof window.__ag_sync_warm_night_btn_fn === 'function') {
         window.__ag_sync_warm_night_btn_fn();
@@ -3710,7 +3722,7 @@
       drawer.innerHTML = '';
       drawer.hidden = !(hasActiveUpdate && hasChangelog && updateChangelogOpen);
 
-      const curVer = st.currentVersion || '6.1.1-rc.1';
+      const curVer = st.currentVersion || '6.1.1-rc.2';
       const latVer = st.latestVersion || curVer;
       const isCurPrerelease = /-(?:rc|beta|alpha)(?:[0-9A-Za-z.-]*)/i.test(curVer);
       const appendPrereleasePill = (container) => {
