@@ -1,6 +1,6 @@
 # Changelog
 
-## [v6.1.2-rc.1] - 2026-11-29 — Dual-Platform Blink Hash-Bucket CSS Optimizer, 6-Sheet Lazy Partitioning & `perfShield`
+## [v6.1.2] - 2026-11-29 — Dual-Platform Blink Hash-Bucket CSS Optimizer, 6-Sheet Lazy Partitioning & `perfShield`
 
 - **Dual-Platform Rendering Overhead Reduction: Blink Hash-Bucket CSS Unwrapping, OS Branch Pruning & 6-Sheet Cold/Hot Partitioning (`core/daemon.mjs` / `core/theme.css` / `core/runtime.js` / `install.mjs`)**:
   - Added `optimizeCssForBlinkBuckets()` build-time optimizer with prefix `:where()` specificity borrowing, exact specificity equality assertions, and combinator/pseudo-element guards to unwrap rightmost `:is(...)` into Blink hash buckets (`tag_rules_` / `class_rules_` / `attr_rules_`) and prune opposite-OS branches (`darwin` vs `win32`), cutting ~38–41% of patch style-recalc overhead on 16k-node sessions with `0` computed-style diffs across light/dark/hover/focus/settings.
