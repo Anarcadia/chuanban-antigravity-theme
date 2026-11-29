@@ -1,6 +1,6 @@
 # Changelog
 
-## [v6.1.3-rc.2] - 2026-11-29 — Settings Modal × Token Analytics State-Machine & Base UI `2.36.0` Lifecycle Hardening
+## [v6.1.3] - 2026-11-30 — Settings Modal × Token Analytics State-Machine & Base UI `2.36.0` Lifecycle Hardening
 
 - **Fixed Unexpected Jumps from Settings → Conversations (`Show N breakdowns`) to `Token Usage` & Lingering Base UI `data-closed` States (`core/runtime.js` / `core/theme.css`)**:
   - **Enforced DOM Single Source of Truth**: Removed the reverse state-write in `syncSettingsModal()` where closure `tabActive` could re-stamp `data-ag-token-tab-active="1"` onto `.settings-modal-container` during unrelated subtree mutations; `Token Usage` now activates solely on explicit navigation (`setTokenTabActive(modal, true)` or one-shot `pendingOpenTokenTab` consumption) and automatically clears dangling `tabActive` flags when the modal lacks the active attribute.
