@@ -1,5 +1,17 @@
 # Changelog
 
+## [v6.1.7] - 2026-12-01 — M2 Post-Update Cooldown Fix, Token Analytics `/btw` Deduplication & Amark Context-Menu Fix
+
+- **Fixed M2 Cold-Start Auto-Relaunch 60s Cooldown Permanently Exempting Secondary Restarts After Client Updates (`core/daemon.mjs` / `install.mjs`)**:
+  - **Two-State Per-Channel Cooldown + 5-Minute Burst Circuit Breaker**: Once a relaunched host page passes `promoteToHost()` verification, the daemon records a per-channel `cdpConfirmedAtMs` marker in `ag-cdp-relaunch-guard.json` and narrows subsequent debounce cooldown from `60s` to `8s` (`>= 3s` post-confirmation), preventing legitimate quick restarts after updating (e.g., within 40s) from dropping CDP injection. Unconfirmed/failed relaunches keep the strict `60s` cooldown, backed by a hard `3`-relaunches-per-`5min` per-channel burst circuit breaker.
+  - **Window-Aware Deferral & Visible Logging**: When remaining cooldown fits well within the process's remaining cold-start window, the daemon defers for the next poll tick instead of permanently exempting the PID; genuine guard exemptions now log to stdout as well as `ag-theme-daemon.log` with the exact `install.mjs relaunch` hint.
+- **Fixed `/btw` Side Question (`trajectory_type = 22`) Duplicate Parent History Counting & Untitled Orphan Rows (chuanban-antigravity-theme-patch#57 · `core/daemon.mjs` / `core/runtime.js`)**:
+  - **Dual-Layer Fork History Deduplication (`TA_CACHE_SCHEMA_REV = 6`)**: Filters cross-cascade cloned `gen_metadata` rows (`kv.cascade_id !== dbId`) directly at parse time and enforces deterministic global `request_id` deduplication (`main session → subagent → /btw side question`) during aggregation, eliminating 20–30% token inflation across multi-branch sessions and preventing deleted-parent ghost resurrection.
+  - **Rewind-Safe Parent Lineage & Zero-Extra-I/O Prompt Snippet Folding**: Scans `parent_references` in reverse order for the latest foreign `cascade_id` (`field 6 !== dbId`, immune to intra-session edits/rewinds), extracts the opening `/btw` prompt snippet, and folds side questions cleanly under their parent session with a dedicated `/btw` badge without polluting `subagentCount` KPIs or the `Subagents` scenario bar.
+- **Fixed `Open in Amark` Context Menu Hijack on `brain/` Artifacts & Silent `.txt` Preloads (`core/runtime.js`)**:
+  - Replaced synthetic `file.clickableEl.click()` after `__agOpenInAmark` with direct `ensureAmarkOpenInAuxPane({ waitForConversationRoute: false })` activation (resolving primary `/c/<cid>` route ID first so right-clicking inside `/btw` popups also targets the active side pane), bypassing the host's hardcoded `brain/<cid>/*.md` native Artifact preview hijack and enabling `.txt` files to open the Amark side pane directly.
+  - Restored the `Open in Editor` item alongside `Open in Amark` on Markdown file pills so native Artifact review (`Proceed` button) and Amark editing coexist cleanly.
+
 ## [v6.1.6] - 2026-12-01 — Amark Lexical Single-Paste Fix & Full-Page Auto-Retreat to Side Pane
 
 - **Fixed Lexical Double-Paste Race & Added Full-Page (`global`) Auto-Retreat to Right Side Pane (`core/runtime.js` / `core/daemon.mjs`)**:

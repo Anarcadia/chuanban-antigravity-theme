@@ -106,7 +106,7 @@
     }
   }
 
-  const PATCH_VERSION = boot.version || '20261201-v6.1.6-en';
+  const PATCH_VERSION = boot.version || '20261201-v6.1.7-en';
   const DETECTED_OS =
     boot.platform || (/Win/i.test(navigator.platform || '') ? 'win32' : /Mac/i.test(navigator.platform || '') ? 'darwin' : 'linux');
   const ENABLED = boot.enabled !== false;
@@ -815,9 +815,11 @@
       try {
         delete window.__ag_navigate_to_conversation;
         delete window.__ag_amark_create_conversation;
+        delete window.__ag_ensure_amark_aux_pane;
       } catch (e) {
         window.__ag_navigate_to_conversation = undefined;
         window.__ag_amark_create_conversation = undefined;
+        window.__ag_ensure_amark_aux_pane = undefined;
       }
       if (document.documentElement) { document.documentElement.removeAttribute('data-ag-lang'); document.documentElement.removeAttribute('data-ag-font-mode'); }
       document.querySelectorAll('button[data-ag-warm-night-btn], button[data-ag-morandi-btn], button[data-ag-meadow-btn], button[data-ag-forest-night-btn]').forEach((el) => el.remove());
@@ -4002,7 +4004,7 @@
       drawer.innerHTML = '';
       drawer.hidden = !(hasActiveUpdate && hasChangelog && updateChangelogOpen);
 
-      const curVer = st.currentVersion || '6.1.6';
+      const curVer = st.currentVersion || '6.1.7';
       const latVer = st.latestVersion || curVer;
       const isCurPrerelease = /-(?:rc|beta|alpha)(?:[0-9A-Za-z.-]*)/i.test(curVer);
       const appendPrereleasePill = (container) => {
@@ -6421,6 +6423,7 @@
               source: rootInfo.source,
               lastTs: rootInfo.lastTs || 0,
               isSubagentRoot: rootInfo.isSubagent,
+              isSideQuestionRoot: Boolean(rootInfo.isSideQuestion),
               agentName: rootInfo.agentName || '',
               modelScores: new Map(),
               scenarioScores: new Map(),
@@ -6436,10 +6439,12 @@
           } else {
             let ch = g.childrenMap.get(f.cid);
             if (!ch) {
+              const isSideQ = Boolean(c.isSideQuestion);
               ch = {
                 id: f.cid,
                 title: c.title,
-                agentName: c.agentName || f.subagentType || 'subagent',
+                isSideQuestion: isSideQ,
+                agentName: isSideQ ? '/btw' : c.agentName || f.subagentType || 'subagent',
                 lastTs: c.lastTs || 0,
                 modelScores: new Map(),
                 ...taMakeEmptyTotals()
@@ -6469,11 +6474,21 @@
               cacheRate: taCalcCacheRate(ch)
             }))
             .sort((a, b) => taGetMetricVal(b, metric) - taGetMetricVal(a, metric));
+          let subagentChildCount = 0;
+          let btwChildCount = 0;
+          for (const ch of children) {
+            if (ch.isSideQuestion) btwChildCount += 1;
+            else subagentChildCount += 1;
+          }
+          const displayTitle =
+            g.isSideQuestionRoot && !String(g.title || '').startsWith('[/btw]')
+              ? `[/btw] ${g.title}`
+              : g.title;
           const childHay = children.map((c) => `${c.title} ${c.agentName} ${c.id} ${c.primaryModel}`).join(' ');
-          const _searchHay = `${g.title} ${g.projectName} ${g.id} ${primaryModel} ${childHay}`.toLowerCase();
+          const _searchHay = `${displayTitle} ${g.projectName} ${g.id} ${primaryModel} ${childHay}`.toLowerCase();
           return {
             id: g.id,
-            title: g.title,
+            title: displayTitle,
             projectKey: g.projectKey,
             projectName: g.projectName,
             source: g.source,
@@ -6483,6 +6498,8 @@
             ...g.rolled,
             cacheRate,
             lowCacheWarning,
+            subagentChildCount,
+            btwChildCount,
             children,
             _searchHay
           };
@@ -7455,6 +7472,16 @@
               const oP = Math.max(0, 100 - inP - cP);
               const rateText = s.cacheRate !== null ? `${(s.cacheRate * 100).toFixed(1)}%` : '--';
               const scenLabel = TA_SCENARIO_META[s.primaryScenario]?.label || s.primaryScenario;
+              const subCnt = s.subagentChildCount ?? s.children.filter((x) => !x.isSideQuestion).length;
+              const btwCnt = s.btwChildCount ?? s.children.filter((x) => x.isSideQuestion).length;
+              let kidsBadgeText = '';
+              if (subCnt > 0 && btwCnt > 0) {
+                kidsBadgeText = `${subCnt} subagent${subCnt > 1 ? 's' : ''} · ${btwCnt} /btw`;
+              } else if (subCnt > 0) {
+                kidsBadgeText = `${subCnt} subagent${subCnt > 1 ? 's' : ''}`;
+              } else if (btwCnt > 0) {
+                kidsBadgeText = `${btwCnt} /btw`;
+              }
 
               rowsHtml.push(
                 `<tr>` +
@@ -7467,7 +7494,7 @@
                   `<div class="ag-ta-sess-tags">` +
                   `<span class="ag-ta-badge ag-ta-mono" title="${esc(s.projectName)}">${esc(s.projectName)}</span>` +
                   (s.source === 'cli' ? `<span class="ag-ta-badge ag-ta-mono">CLI</span>` : '') +
-                  (hasKids ? `<span class="ag-ta-sub-badge">${s.children.length} subagent${s.children.length > 1 ? 's' : ''}</span>` : '') +
+                  (kidsBadgeText ? `<span class="ag-ta-sub-badge">${kidsBadgeText}</span>` : '') +
                   `<span class="ag-ta-mono" style="color:var(--ag-ta-muted);font-size:11px;">${esc(s.id.slice(0, 8))}</span>` +
                   `</div></div></div></td>` +
                   `<td class="ag-ta-model-td">` +
@@ -7496,14 +7523,14 @@
                       `<td class="ag-ta-sess-td" style="padding-left:24px;">` +
                       `<div style="display:flex;align-items:center;gap:6px;max-width:100%;min-width:0;">` +
                       `<span style="color:var(--ag-ta-muted);">↳</span>` +
-                      `<span class="ag-ta-badge ag-ta-mono">${esc(c.agentName)}</span>` +
+                      `<span class="ag-ta-badge ag-ta-mono">${esc(c.isSideQuestion ? '/btw' : c.agentName)}</span>` +
                       `<span style="color:var(--ag-ta-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(c.title)}">${esc(c.title)}</span>` +
                       `</div></td>` +
                       `<td class="ag-ta-model-td" style="color:var(--ag-ta-muted);"><div class="ag-ta-model-cell" title="${esc(c.primaryModel || '--')}">${esc(c.primaryModel || '--')}</div></td>` +
                       `<td class="ag-ta-num ag-ta-mono" style="color:var(--ag-ta-muted);">${c.calls}</td>` +
                       `<td class="ag-ta-num ag-ta-mono" style="color:var(--ag-ta-muted);">${esc(taFormatMetricVal(c, uiState.metric))}</td>` +
                       `<td class="ag-ta-num ag-ta-mono" style="color:var(--ag-ta-muted);">${cRate}</td>` +
-                      `<td class="ag-ta-num ag-ta-mono" style="color:var(--ag-ta-muted);">subtask</td>` +
+                      `<td class="ag-ta-num ag-ta-mono" style="color:var(--ag-ta-muted);">${c.isSideQuestion ? 'side question' : 'subtask'}</td>` +
                       `</tr>`
                   );
                 }
@@ -9651,7 +9678,11 @@
             label: t.openInAmark,
             icon: 'amark',
             onSelect: () => {
+              const urlCidMatch = String((window.location && window.location.pathname) || '').match(
+                /^\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
+              );
               const curCid =
+                (urlCidMatch ? urlCidMatch[1] : '') ||
                 window.__ag_watched_cascade_id ||
                 (typeof extractFocusedOrPrimaryCascadeId === 'function'
                   ? extractFocusedOrPrimaryCascadeId()
@@ -9665,18 +9696,18 @@
                   })
                 );
               }
-              if (isNativeMdClaimed && file.clickableEl && typeof file.clickableEl.click === 'function') {
+              if (typeof window.__ag_ensure_amark_aux_pane === 'function') {
+                setTimeout(() => {
+                  window.__ag_ensure_amark_aux_pane?.({ waitForConversationRoute: false });
+                }, 25);
+              } else if (isNativeMdClaimed && file.clickableEl && typeof file.clickableEl.click === 'function') {
                 file.clickableEl.click();
               }
             }
           });
         }
 
-        if (
-          file.clickableEl &&
-          typeof file.clickableEl.click === 'function' &&
-          !(isAmarkDoc && isNativeMdClaimed)
-        ) {
+        if (file.clickableEl && typeof file.clickableEl.click === 'function') {
           items.push({
             label: isHtml ? t.openPreview : t.openInEditor,
             icon: 'fileOpen',
@@ -10624,6 +10655,7 @@
     };
 
     window.__ag_amark_create_conversation = createConversationFromAmark;
+    window.__ag_ensure_amark_aux_pane = ensureAmarkOpenInAuxPane;
 
     const isChildIframeSource = (src) => {
       if (!src) return false;
@@ -10666,9 +10698,11 @@
       try {
         delete window.__ag_navigate_to_conversation;
         delete window.__ag_amark_create_conversation;
+        delete window.__ag_ensure_amark_aux_pane;
       } catch (e) {
         window.__ag_navigate_to_conversation = undefined;
         window.__ag_amark_create_conversation = undefined;
+        window.__ag_ensure_amark_aux_pane = undefined;
       }
     });
   }
