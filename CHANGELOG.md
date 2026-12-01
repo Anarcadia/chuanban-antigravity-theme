@@ -1,5 +1,11 @@
 # Changelog
 
+## [v6.1.6] - 2026-12-01 — Amark Lexical Single-Paste Fix & Full-Page Auto-Retreat to Side Pane
+
+- **Fixed Lexical Double-Paste Race & Added Full-Page (`global`) Auto-Retreat to Right Side Pane (`core/runtime.js` / `core/daemon.mjs`)**:
+  - Replaced synchronous `editable.textContent` fallback probing after `execCommand('insertText')` in `injectTextIntoEditable()` with a clean `selectAll` + synchronous `ClipboardEvent('paste')` (`ev.defaultPrevented`) check, eliminating duplicate prompt injection on Lexical composers.
+  - Upgraded `_theme_bridge_caps.json` (`version: 2`, `openAuxPane: true`) and added `data-testid`-driven `ensureAmarkOpenInAuxPane()` (supporting both `2.36.0` `new-tab-search-input` launcher and classic extension menus) so starting a new conversation from full-page Amark automatically slides open the right-side `aux_pane` with the active manuscript intact.
+
 ## [v6.1.5] - 2026-12-01 — Amark Full-Page New Conversation Bridge & Maximized Floating Composer Fix
 
 - **Added Zero-Coupling `Amark` Front-Half New Conversation Bridge & Live Capability Beacon (`core/daemon.mjs` / `core/runtime.js`)**:
