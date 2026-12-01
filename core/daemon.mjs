@@ -2651,9 +2651,10 @@ function writeAmarkThemeBridgeCaps(focusDir) {
   const payload = JSON.stringify(
     {
       bridge: 'chuanban-antigravity-theme',
-      version: 1,
+      version: 2,
       createConversation: true,
       navigateConversation: true,
+      openAuxPane: true,
       pid: process.pid,
       updatedAt: new Date().toISOString()
     },
@@ -2695,7 +2696,7 @@ function clearAllAmarkThemeBridgeCaps() {
   }
 }
 
-function broadcastAmarkConversationNav(conversationId, workspaceRoot = '') {
+function broadcastAmarkConversationNav(conversationId, workspaceRoot = '', openAuxPane = false) {
   const cid = String(conversationId || '').trim();
   if (!/^[A-Za-z0-9._-]{6,128}$/.test(cid)) return;
   const now = Date.now();
@@ -2714,7 +2715,8 @@ function broadcastAmarkConversationNav(conversationId, workspaceRoot = '') {
   if (pageEntries.length === 0) return;
   const navOpts = JSON.stringify({
     workspaceName: wsName,
-    multiWindow: pageEntries.length > 1
+    multiWindow: pageEntries.length > 1,
+    openAuxPane: Boolean(openAuxPane)
   });
   const expr = `if (typeof window.__ag_navigate_to_conversation === 'function') { window.__ag_navigate_to_conversation(${JSON.stringify(cid)}, ${navOpts}); }`;
   const tasks = pageEntries.map((entry) =>
@@ -2737,6 +2739,7 @@ function broadcastAmarkCreateConversation(req) {
     (workspaceRoot ? path.basename(workspaceRoot.replace(/[\\/]+$/, '')) : '');
   const prompt = typeof req.prompt === 'string' ? req.prompt.slice(0, 32000) : '';
   const autoSubmit = req.autoSubmit !== false;
+  const openAuxPane = req.openAuxPane !== false;
 
   const pageEntries = [];
   for (const [, entry] of attachedTargets.entries()) {
@@ -2750,7 +2753,8 @@ function broadcastAmarkCreateConversation(req) {
     requestId,
     workspaceName: wsName,
     prompt,
-    autoSubmit
+    autoSubmit,
+    openAuxPane
   });
   const optsJson = JSON.stringify({
     workspaceName: wsName,
@@ -2775,7 +2779,11 @@ function consumeAmarkActivatedChatSignal(focusDir) {
     if (!rec || typeof rec !== 'object') return;
     const ageMs = rec.createdAt ? Date.now() - Date.parse(rec.createdAt) : Infinity;
     if (ageMs >= -2000 && ageMs <= 12000 && rec.conversationId) {
-      broadcastAmarkConversationNav(rec.conversationId, rec.workspaceRoot || '');
+      broadcastAmarkConversationNav(
+        rec.conversationId,
+        rec.workspaceRoot || '',
+        Boolean(rec.openAuxPane)
+      );
     }
   } catch {}
 }

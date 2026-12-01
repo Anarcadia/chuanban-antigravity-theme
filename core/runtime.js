@@ -10024,6 +10024,254 @@
   // 4.9 Amark Optional Reverse-Activation Router Bridge (0 message listener when absent)
   // ============================================================================
   if (!IS_SWARM_PLUGIN_FRAME && boot.amarkInstalled) {
+    let amarkAuxOpenTimer = 0;
+    let amarkCarryoverTimer = 0;
+    const clearAmarkAuxTimers = () => {
+      if (amarkAuxOpenTimer) {
+        clearTimeout(amarkAuxOpenTimer);
+        amarkAuxOpenTimer = 0;
+      }
+      if (amarkCarryoverTimer) {
+        clearInterval(amarkCarryoverTimer);
+        amarkCarryoverTimer = 0;
+      }
+    };
+
+    const isVisibleAmarkUiEl = (el) => {
+      if (!el || !el.isConnected) return false;
+      const rect = el.getBoundingClientRect?.();
+      if (!rect || rect.width < 4 || rect.height < 4) return false;
+      const style = window.getComputedStyle?.(el);
+      return !style || (style.display !== 'none' && style.visibility !== 'hidden');
+    };
+
+    const findMainComposerEditorEl = () => {
+      const candidates = [
+        '.agy-home [data-lexical-editor="true"]',
+        '.agy-home [contenteditable="true"]',
+        '.agy-home textarea',
+        '#antigravity\\.agentSidePanelInputBox [data-lexical-editor="true"]',
+        '[id="antigravity.agentSidePanelInputBox"] [data-lexical-editor="true"]',
+        '.surface-composer [data-lexical-editor="true"]',
+        '.surface-composer [contenteditable="true"]',
+        '[data-lexical-editor="true"]',
+      ];
+      for (const sel of candidates) {
+        const list = document.querySelectorAll(sel);
+        for (let i = 0; i < list.length; i++) {
+          const el = list[i];
+          if (!isVisibleAmarkUiEl(el)) continue;
+          if (
+            el.closest(
+              '[data-testid="side-question-tab-composer"], [data-side-panel-composer], [data-testid="subagent-tab-conversation"], [data-testid="aux-pane-floating-composer"]'
+            )
+          ) {
+            continue;
+          }
+          return el;
+        }
+      }
+      return null;
+    };
+
+    const ensureAmarkOpenInAuxPane = (auxOpts) => {
+      const waitConvoRoute = Boolean(auxOpts && auxOpts.waitForConversationRoute);
+      const excludeOldConvoPath = String((auxOpts && auxOpts.excludeConvoPath) || '');
+      const restoreComposerFocus = Boolean(auxOpts && auxOpts.restoreComposerFocus);
+      const armHomeToConvoCarryover = Boolean(auxOpts && auxOpts.armHomeToConvoCarryover);
+      if (amarkAuxOpenTimer) {
+        clearTimeout(amarkAuxOpenTimer);
+        amarkAuxOpenTimer = 0;
+      }
+
+      const startedAt = Date.now();
+      let ticks = 0;
+      let toggledSidebarAt = 0;
+      let clickedNewTabAt = 0;
+      let typedSearchAt = 0;
+      let clickedExtMenuAt = 0;
+
+      const finishAuxOpen = () => {
+        if (restoreComposerFocus) {
+          setTimeout(() => {
+            try {
+              findMainComposerEditorEl()?.focus();
+            } catch (e) {}
+          }, 70);
+        }
+        if (armHomeToConvoCarryover) {
+          if (amarkCarryoverTimer) clearInterval(amarkCarryoverTimer);
+          const carryStart = Date.now();
+          amarkCarryoverTimer = setInterval(() => {
+            const p = String((window.location && window.location.pathname) || '');
+            if (/^\/c\//.test(p) && p !== excludeOldConvoPath) {
+              clearInterval(amarkCarryoverTimer);
+              amarkCarryoverTimer = 0;
+              ensureAmarkOpenInAuxPane({
+                waitForConversationRoute: false,
+                restoreComposerFocus: false,
+                armHomeToConvoCarryover: false,
+              });
+              return;
+            }
+            if (Date.now() - carryStart > 90000) {
+              clearInterval(amarkCarryoverTimer);
+              amarkCarryoverTimer = 0;
+            }
+          }, 220);
+        }
+      };
+
+      const stepAuxOpen = () => {
+        amarkAuxOpenTimer = 0;
+        ticks += 1;
+        const now = Date.now();
+        const pathname = String((window.location && window.location.pathname) || '');
+
+        if (/^\/views(?:\/|$)/.test(pathname)) {
+          if (ticks < 45) {
+            amarkAuxOpenTimer = setTimeout(stepAuxOpen, 95);
+          }
+          return;
+        }
+
+        if (waitConvoRoute && now - startedAt < 2100) {
+          const onNewConvo = /^\/c\//.test(pathname) && pathname !== excludeOldConvoPath;
+          if (!onNewConvo) {
+            amarkAuxOpenTimer = setTimeout(stepAuxOpen, 90);
+            return;
+          }
+        }
+
+        const toggleBtn =
+          document.querySelector('button[data-testid="toggle-aux-sidebar"]') ||
+          document.querySelector('button[data-testid="mobile-toggle-aux-sidebar"]');
+        const strip = document.querySelector('[data-side-panel-strip]');
+        const searchInput = document.querySelector('input[data-testid="new-tab-search-input"]');
+        const panelOpen = Boolean(
+          (toggleBtn && toggleBtn.getAttribute('aria-expanded') === 'true') ||
+            isVisibleAmarkUiEl(strip) ||
+            isVisibleAmarkUiEl(searchInput)
+        );
+
+        if (panelOpen && strip && isVisibleAmarkUiEl(strip)) {
+          const activeTabId = String(strip.getAttribute('data-active-tab-id') || '').toLowerCase();
+          if (activeTabId.includes('amark')) {
+            finishAuxOpen();
+            return;
+          }
+          const tabNodes = strip.querySelectorAll('[data-tab-id]');
+          for (let i = 0; i < tabNodes.length; i++) {
+            const tabEl = tabNodes[i];
+            if (!isVisibleAmarkUiEl(tabEl)) continue;
+            const tid = String(tabEl.getAttribute('data-tab-id') || '').toLowerCase();
+            const label = String(tabEl.textContent || '').trim().toLowerCase();
+            if (tid.includes('amark') || label === 'amark') {
+              const clickTarget = tabEl.closest('button, [role="tab"]') || tabEl;
+              clickTarget.click();
+              finishAuxOpen();
+              return;
+            }
+          }
+        }
+
+        if (!panelOpen) {
+          if (toggleBtn && isVisibleAmarkUiEl(toggleBtn) && now - toggledSidebarAt > 650) {
+            toggledSidebarAt = now;
+            toggleBtn.click();
+          }
+          if (ticks < 45) {
+            amarkAuxOpenTimer = setTimeout(stepAuxOpen, 95);
+          }
+          return;
+        }
+
+        if (searchInput && isVisibleAmarkUiEl(searchInput)) {
+          const resultBtns = document.querySelectorAll(
+            'button[data-testid^="new-tab-result-"], [role="listbox"] button[role="option"]'
+          );
+          for (let i = 0; i < resultBtns.length; i++) {
+            const opt = resultBtns[i];
+            if (!isVisibleAmarkUiEl(opt)) continue;
+            const dtid = String(opt.getAttribute('data-testid') || '').toLowerCase();
+            const txt = String(opt.textContent || '').trim().toLowerCase();
+            if (dtid.includes('amark') || txt === 'amark' || txt.startsWith('amark')) {
+              opt.click();
+              finishAuxOpen();
+              return;
+            }
+          }
+
+          if (now - typedSearchAt > 550) {
+            typedSearchAt = now;
+            try {
+              const prevVal = searchInput.value;
+              const setter = Object.getOwnPropertyDescriptor(
+                window.HTMLInputElement.prototype,
+                'value'
+              )?.set;
+              if (setter) setter.call(searchInput, 'amark');
+              else searchInput.value = 'amark';
+              if (searchInput._valueTracker && typeof searchInput._valueTracker.setValue === 'function') {
+                searchInput._valueTracker.setValue(prevVal);
+              }
+              searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+            } catch (e) {}
+          }
+          if (ticks < 45) {
+            amarkAuxOpenTimer = setTimeout(stepAuxOpen, 75);
+          }
+          return;
+        }
+
+        const mcpMenuItems = document.querySelectorAll('[data-testid="plugins-submenu-mcp-app-item"]');
+        for (let i = 0; i < mcpMenuItems.length; i++) {
+          const item = mcpMenuItems[i];
+          if (!isVisibleAmarkUiEl(item)) continue;
+          if (String(item.textContent || '').trim().toLowerCase().includes('amark')) {
+            item.click();
+            finishAuxOpen();
+            return;
+          }
+        }
+
+        const newTabBtn = document.querySelector('button[data-testid="side-panel-new-tab-button"]');
+        if (newTabBtn && isVisibleAmarkUiEl(newTabBtn) && now - clickedNewTabAt > 650) {
+          clickedNewTabAt = now;
+          newTabBtn.click();
+          if (ticks < 45) {
+            amarkAuxOpenTimer = setTimeout(stepAuxOpen, 85);
+          }
+          return;
+        }
+
+        const extSubTrigger =
+          document.querySelector('[data-testid="plugins-submenu-trigger"]') ||
+          document.querySelector('button[data-testid="new-tab-card-extensions"]');
+        if (extSubTrigger && isVisibleAmarkUiEl(extSubTrigger) && now - clickedExtMenuAt > 550) {
+          clickedExtMenuAt = now;
+          extSubTrigger.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }));
+          extSubTrigger.click();
+          if (ticks < 45) {
+            amarkAuxOpenTimer = setTimeout(stepAuxOpen, 85);
+          }
+          return;
+        }
+
+        const plusDropdown = document.querySelector('[data-testid="aux-panel-plus-dropdown-trigger"]');
+        if (plusDropdown && isVisibleAmarkUiEl(plusDropdown) && now - clickedNewTabAt > 650) {
+          clickedNewTabAt = now;
+          plusDropdown.click();
+        }
+
+        if (ticks < 45) {
+          amarkAuxOpenTimer = setTimeout(stepAuxOpen, 95);
+        }
+      };
+
+      amarkAuxOpenTimer = setTimeout(stepAuxOpen, 95);
+    };
+
     let lastAmarkNavCid = '';
     let lastAmarkNavAt = 0;
     const navigateToConversation = (rawCid, opts) => {
@@ -10042,8 +10290,14 @@
       if (cid === lastAmarkNavCid && now - lastAmarkNavAt < 2500) return true;
       lastAmarkNavCid = cid;
       lastAmarkNavAt = now;
+      const shouldOpenAux = Boolean(opts && opts.openAuxPane);
       const targetPath = `/c/${cid}`;
-      if (window.location && window.location.pathname === targetPath) return true;
+      if (window.location && window.location.pathname === targetPath) {
+        if (shouldOpenAux) {
+          ensureAmarkOpenInAuxPane({ waitForConversationRoute: false });
+        }
+        return true;
+      }
 
       const clickSidebarRowIfPresent = () => {
         try {
@@ -10062,7 +10316,12 @@
         return false;
       };
 
-      if (clickSidebarRowIfPresent()) return true;
+      if (clickSidebarRowIfPresent()) {
+        if (shouldOpenAux) {
+          ensureAmarkOpenInAuxPane({ waitForConversationRoute: true });
+        }
+        return true;
+      }
 
       try {
         window.history.pushState({}, '', targetPath);
@@ -10077,6 +10336,9 @@
             clickSidebarRowIfPresent();
           }
         }, delay);
+      }
+      if (shouldOpenAux) {
+        ensureAmarkOpenInAuxPane({ waitForConversationRoute: true });
       }
       return true;
     };
@@ -10101,6 +10363,7 @@
       }
       const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : '';
       const autoSubmit = payload.autoSubmit !== false;
+      const shouldOpenAux = payload.openAuxPane !== false;
       const reqKey =
         String(payload.requestId || '').trim() || `${wsName}|${prompt.slice(0, 120)}`;
       const now = Date.now();
@@ -10108,13 +10371,9 @@
       lastAmarkCreateReqKey = reqKey;
       lastAmarkCreateReqAt = now;
 
-      const isVisibleEl = (el) => {
-        if (!el || !el.isConnected) return false;
-        const rect = el.getBoundingClientRect?.();
-        if (!rect || rect.width < 4 || rect.height < 4) return false;
-        const style = window.getComputedStyle?.(el);
-        return !style || (style.display !== 'none' && style.visibility !== 'hidden');
-      };
+      const initialPathname = String((window.location && window.location.pathname) || '');
+      const initialConvoPath = /^\/c\//.test(initialPathname) ? initialPathname : '';
+      const isVisibleEl = isVisibleAmarkUiEl;
 
       const isNewChatLabel = (str) => {
         const s = String(str || '').trim().toLowerCase();
@@ -10159,6 +10418,7 @@
         }
 
         const directSelectors = [
+          'button[data-testid="app-icon-new-conversation-button"]',
           'a[href="/"]',
           'a[href="/new"]',
           'button[data-testid*="new-conversation"]',
@@ -10197,34 +10457,7 @@
         return false;
       };
 
-      const findMainNewChatEditor = () => {
-        const candidates = [
-          '.agy-home [data-lexical-editor="true"]',
-          '.agy-home [contenteditable="true"]',
-          '.agy-home textarea',
-          '#antigravity\\.agentSidePanelInputBox [data-lexical-editor="true"]',
-          '[id="antigravity.agentSidePanelInputBox"] [data-lexical-editor="true"]',
-          '.surface-composer [data-lexical-editor="true"]',
-          '.surface-composer [contenteditable="true"]',
-          '[data-lexical-editor="true"]',
-        ];
-        for (const sel of candidates) {
-          const list = document.querySelectorAll(sel);
-          for (let i = 0; i < list.length; i++) {
-            const el = list[i];
-            if (!isVisibleEl(el)) continue;
-            if (
-              el.closest(
-                '[data-testid="side-question-tab-composer"], [data-side-panel-composer], [data-testid="subagent-tab-conversation"], [data-testid="aux-pane-floating-composer"]'
-              )
-            ) {
-              continue;
-            }
-            return el;
-          }
-        }
-        return null;
-      };
+      const findMainNewChatEditor = findMainComposerEditorEl;
 
       const injectTextIntoEditable = (editable, text) => {
         try {
@@ -10233,6 +10466,7 @@
 
         if (editable.tagName === 'TEXTAREA' || editable.tagName === 'INPUT') {
           try {
+            const prev = editable.value;
             const proto =
               editable.tagName === 'TEXTAREA'
                 ? window.HTMLTextAreaElement.prototype
@@ -10240,6 +10474,9 @@
             const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
             if (setter) setter.call(editable, text);
             else editable.value = text;
+            if (editable._valueTracker && typeof editable._valueTracker.setValue === 'function') {
+              editable._valueTracker.setValue(prev);
+            }
             editable.dispatchEvent(new Event('input', { bubbles: true }));
             return true;
           } catch (e) {
@@ -10248,34 +10485,48 @@
         }
 
         try {
-          const sel = window.getSelection?.();
-          const range = document.createRange();
-          range.selectNodeContents(editable);
-          sel?.removeAllRanges();
-          sel?.addRange(range);
+          if (!document.execCommand || !document.execCommand('selectAll')) {
+            const sel = window.getSelection?.();
+            const range = document.createRange();
+            range.selectNodeContents(editable);
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+          }
         } catch (e) {}
 
-        let inserted = false;
+        let handled = false;
         try {
-          inserted = Boolean(document.execCommand && document.execCommand('insertText', false, text));
+          const dt = new DataTransfer();
+          dt.setData('text/plain', text);
+          const pasteEv = new ClipboardEvent('paste', {
+            clipboardData: dt,
+            bubbles: true,
+            cancelable: true,
+          });
+          handled = !editable.dispatchEvent(pasteEv) || pasteEv.defaultPrevented;
         } catch (e) {}
 
-        if (!inserted || !String(editable.textContent || '').includes(text.slice(0, 12))) {
+        if (!handled) {
           try {
-            editable.dispatchEvent(
-              new InputEvent('beforeinput', {
-                inputType: 'insertText',
-                data: text,
-                bubbles: true,
-                cancelable: true,
-              })
-            );
+            const biEv = new InputEvent('beforeinput', {
+              inputType: 'insertText',
+              data: text,
+              bubbles: true,
+              cancelable: true,
+            });
+            handled = !editable.dispatchEvent(biEv) || biEv.defaultPrevented;
+          } catch (e) {}
+        }
+
+        if (!handled) {
+          try {
+            document.execCommand?.('insertText', false, text);
           } catch (e) {}
         }
         return true;
       };
 
-      const clickSendOrPressEnter = (editable) => {
+      const clickSendOrPressEnter = (editable, onSent) => {
         let attempts = 0;
         const trySend = () => {
           attempts += 1;
@@ -10293,6 +10544,7 @@
             sendBtn.getAttribute('aria-disabled') !== 'true'
           ) {
             sendBtn.click();
+            if (typeof onSent === 'function') onSent();
             return;
           }
           if (attempts < 12) {
@@ -10312,6 +10564,7 @@
               })
             );
           } catch (e) {}
+          if (typeof onSent === 'function') onSent();
         };
         setTimeout(trySend, 110);
       };
@@ -10322,7 +10575,9 @@
       const pollForFreshComposer = () => {
         pollCount += 1;
         const pathname = String((window.location && window.location.pathname) || '');
-        const onOldConversation = /^\/c\//.test(pathname) && !document.querySelector('.agy-home');
+        const onOldConversation =
+          Boolean(initialConvoPath && pathname === initialConvoPath) &&
+          !document.querySelector('.agy-home');
         const editable = onOldConversation ? null : findMainNewChatEditor();
         if (editable) {
           try {
@@ -10331,8 +10586,31 @@
           if (prompt) {
             injectTextIntoEditable(editable, prompt);
             if (autoSubmit) {
-              clickSendOrPressEnter(editable);
+              clickSendOrPressEnter(editable, () => {
+                if (shouldOpenAux) {
+                  ensureAmarkOpenInAuxPane({
+                    waitForConversationRoute: true,
+                    excludeConvoPath: initialConvoPath,
+                    restoreComposerFocus: false,
+                    armHomeToConvoCarryover: false,
+                  });
+                }
+              });
+            } else if (shouldOpenAux) {
+              ensureAmarkOpenInAuxPane({
+                waitForConversationRoute: false,
+                excludeConvoPath: initialConvoPath,
+                restoreComposerFocus: true,
+                armHomeToConvoCarryover: true,
+              });
             }
+          } else if (shouldOpenAux) {
+            ensureAmarkOpenInAuxPane({
+              waitForConversationRoute: false,
+              excludeConvoPath: initialConvoPath,
+              restoreComposerFocus: true,
+              armHomeToConvoCarryover: true,
+            });
           }
           return;
         }
@@ -10372,7 +10650,10 @@
       if (!d || typeof d !== 'object') return;
       if (d.type === 'amark:activated-conversation') {
         if (!isChildIframeSource(e.source)) return;
-        navigateToConversation(d.conversationId, { fromFrame: true });
+        navigateToConversation(d.conversationId, {
+          fromFrame: true,
+          openAuxPane: d.openAuxPane !== false,
+        });
       } else if (d.type === 'amark:create-conversation') {
         if (!isChildIframeSource(e.source)) return;
         createConversationFromAmark(d, { fromFrame: true });
@@ -10380,6 +10661,7 @@
     };
     window.addEventListener('message', onAmarkPostMessage);
     window.__ag_cleanup_fns.push(() => {
+      clearAmarkAuxTimers();
       window.removeEventListener('message', onAmarkPostMessage);
       try {
         delete window.__ag_navigate_to_conversation;
