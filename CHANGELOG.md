@@ -1,5 +1,11 @@
 # Changelog
 
+## [v6.1.5-rc.1] - 2026-12-01 (Staged Next Release) — Maximized Side-Pane Floating Composer & Voice Dictation Rendering Fix
+
+- **Fixed Maximized Side-Pane Expanded Floating Composer & Voice Dictation Top Corners, Stray Divider, Elevation Shadow & Bottom Clearance (`core/theme.css`)**:
+  - Exempted the expanded floating composer's closed `0fr` shelf wrapper (`:not(:has(> .agy-floating-composer-shelf-wrap:not([data-open="true"])))`) and locked concentric `21px` outer border radius so `.surface-composer-card` no longer clips its top corners to `0px` or draws a stray top divider when no status shelf is open (while preserving seamless tray styling when open, plus preserving `.text-red-500` on active voice recording indicators).
+  - Restored floating elevation drop shadows across all light/dark presets for `.agy-floating-composer-pill` and `.agy-floating-composer-expanded`, and raised `.agy-floating-composer-host` bottom clearance to `36px` (`9px` clear of `27px` side-pane status bars such as Amark).
+
 ## [v6.1.4] - 2026-11-30 — Offline Public API Cost Estimation, Pop-Open Lag Elimination & Phase-2 CSS Selector Optimization
 
 - **Added Offline Official API Cost Estimation (`Approx. / $xxx`), Zero-Effect Instant Cursor Tooltip & Passive Compliance Subtitle (`core/runtime.js` / `core/theme.css` / `core/daemon.mjs`)**:
