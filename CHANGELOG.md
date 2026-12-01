@@ -1,7 +1,10 @@
 # Changelog
 
-## [v6.1.5-rc.1] - 2026-12-01 (Staged Next Release) — Maximized Side-Pane Floating Composer & Voice Dictation Rendering Fix
+## [v6.1.5] - 2026-12-01 — Amark Full-Page New Conversation Bridge & Maximized Floating Composer Fix
 
+- **Added Zero-Coupling `Amark` Front-Half New Conversation Bridge & Live Capability Beacon (`core/daemon.mjs` / `core/runtime.js`)**:
+  - Publishes `focus/_theme_bridge_caps.json` (with live `pid`, auto-cleaned on disable/uninstall/exit) and watches `focus/_create_chat_request.json` inside the existing `amarkFocusWatchers` (zero extra watchers when Amark is absent).
+  - Exposes `window.__ag_amark_create_conversation` + `amark:create-conversation` `postMessage` dual channel (strict `requestId` deduplication and `/c/...` old-chat write guard), allowing full-page (`global`) Amark views to launch fresh workspace conversations and submit initial prompts in one click when the theme is active.
 - **Fixed Maximized Side-Pane Expanded Floating Composer & Voice Dictation Top Corners, Stray Divider, Elevation Shadow & Bottom Clearance (`core/theme.css`)**:
   - Exempted the expanded floating composer's closed `0fr` shelf wrapper (`:not(:has(> .agy-floating-composer-shelf-wrap:not([data-open="true"])))`) and locked concentric `21px` outer border radius so `.surface-composer-card` no longer clips its top corners to `0px` or draws a stray top divider when no status shelf is open (while preserving seamless tray styling when open, plus preserving `.text-red-500` on active voice recording indicators).
   - Restored floating elevation drop shadows across all light/dark presets for `.agy-floating-composer-pill` and `.agy-floating-composer-expanded`, and raised `.agy-floating-composer-host` bottom clearance to `36px` (`9px` clear of `27px` side-pane status bars such as Amark).
