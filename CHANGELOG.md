@@ -1,5 +1,11 @@
 # Changelog
 
+## [v6.2.1] - 2026-12-02 — Dual-Entrypoint Token Analytics (Home Full-Pane + Chat Side-Pane)
+
+- **Fixed Settings `Token Analytics ↗` Launcher on Home Screen (`/` No Active Chat) via Dual Native Sidecar Entrypoints (`chuanban-token-analytics` / `core/runtime.js`)**:
+  - Registered non-overlapping `/pane` (`SIDECAR_UI_ENTRYPOINT_AUX_PANE`) and `/global` (`SIDECAR_UI_ENTRYPOINT_SIDEBAR`) views in `sidecar.json` (served alongside `/` in `main.mjs`) to match Antigravity `2.37.0`'s route architecture where `aux_pane` only mounts inside `/c/<cid>` conversation views.
+  - Clicking `Token Analytics ↗` inside Settings now opens the right-side Auxiliary Pane during active conversations and instantly opens the native full-width 4-column dashboard (`/view/sidecar/...:/global`) when on the Home screen (plus adds a native one-click `Token Analytics` item under the left sidebar's **Plugins** section, with SPA `pushState` fallback when the sidebar is collapsed).
+
 ## [v6.2.0] - 2026-12-02 — Antigravity `2.37.0` Native Architecture Overhaul, 8-Preset SSoT Bridge/Yield Engine & Zero-CDP Token Analytics Sidecar
 
 - **Refactored into a 3-Layer Official-Engine-Aligned Architecture (`tokens/` SSoT + `bridge` ↔ `yield` Variable Injection + Native Plugins)**:

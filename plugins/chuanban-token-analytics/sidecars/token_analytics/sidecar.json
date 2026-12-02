@@ -14,8 +14,13 @@
     "display_name": "Token Analytics",
     "views": [
       {
-        "path": "/",
+        "path": "/pane",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Token Analytics"
+      },
+      {
+        "path": "/global",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR",
         "title": "Token Analytics"
       }
     ]
