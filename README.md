@@ -99,6 +99,9 @@ Independent community extensions that install cleanly into `user/custom.{js,css}
 2. **Sidebar "Recent (15)" Time-Grouped View & Collapsed Project Badges** — [`wysxxx/antigravity-sidebar-enhance`](https://github.com/wysxxx/antigravity-sidebar-enhance) (by [@wysxxx](https://github.com/wysxxx))
    - Adds a zero-height bell toggle in the Projects header to switch in-place to a single-line **Active / Today / Yesterday / Earlier** Recent view (with full native hover/context actions), plus aggregated pending/running/unread badges on collapsed project folders and independent switches in **Settings → Appearance**.
    - **Install / Uninstall**: Clone the repo and run `node install.mjs install --json` (or `node install.mjs uninstall --json`).
+3. **Model-Pool Quota Pace Prediction, Cache-Drop Diagnostics & CNY Exchange Rate** — [`shixiaogaoya/chuanban-antigravity-diag`](https://github.com/shixiaogaoya/chuanban-antigravity-diag) (by [@shixiaogaoya](https://github.com/shixiaogaoya))
+   - Native `2.37.0+` Sidecar UI plugin (`/pane` + `/global`) offering live `5h / weekly` model-pool quota pace prediction, local SQLite cache-drop & `step_type = 23` compaction diagnostics, and 24h USD/CNY conversion. *(Note: live quota prediction queries the host frontend's `retrieveUserQuotaSummary` via local CDP, which carries a different risk boundary from the built-in zero-network offline `Token Analytics` plugin.)*
+   - **Install / Uninstall**: Clone the repo and run `node install.mjs install --json` (or `node install.mjs uninstall --json`).
 
 > *Disclaimer*: Community add-ons are independently maintained by their respective authors and read internal client React Fiber / Redux state at runtime. Run `node install.mjs verify --safe-mode` in this theme repository anytime to bypass `user/` scripts for troubleshooting.
 
