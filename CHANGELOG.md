@@ -1,5 +1,13 @@
 # Changelog
 
+## [v6.2.0] - 2026-12-02 — Antigravity `2.37.0` Native Architecture Overhaul, 8-Preset SSoT Bridge/Yield Engine & Zero-CDP Token Analytics Sidecar
+
+- **Refactored into a 3-Layer Official-Engine-Aligned Architecture (`tokens/` SSoT + `bridge` ↔ `yield` Variable Injection + Native Plugins)**:
+  - **8 Canonical SSoT Presets (`chuanban-antigravity-themes`)**: Unified all 5 light presets (`morandi`, `absolutely`, `claude-desktop-purewhite`, `vintage-deep`, `meadow`) and 3 dark presets (`onyx`, `claude-warm`, `forest-night`) onto Antigravity `2.37.0`'s `exa.cortex_pb.PluginThemeItem` 18-slot `seeds` + 18-slot `syntax` + 2560×1792 wallpaper contract (preserving all 41 legacy aliases).
+  - **Zero Hardcoded Static Palettes (`core/theme.css` `-68.5%`, Pure-English `runtime.js` `-33%`)**: Removed ~190 KB of hardcoded selector color tables in favor of atomic `#ag-theme-bridge-vars` injection (`bridge` mode) with zero-rewrite automatic handoff (`yield` mode) when `jetski.pluginThemePresetCache.v1` activates an official plugin theme; natively supports `jetski.contrast = "2"` Strong Contrast 4-slot overrides + 55% wallpaper veil, three-layer WCV `[data-has-browser-hole="true"]` transparency auto-retreat, and Windows `customWindowControls` guard.
+- **Migrated Full SQLite Token Analytics to a Zero-CDP Native Sidecar UI Plugin (`chuanban-token-analytics`)**:
+  - Moved the 1,100+ DB historical Token Analytics dashboard out of the Settings modal into an official `sidecar_sdk` right-side Auxiliary Pane plugin (`SIDECAR_UI_ENTRYPOINT_AUX_PANE`) with full `v6.1.7` parity: 5 time ranges (`Today / 7d / 30d / 90d / All`), 4 metrics (`Equiv. Cost / Total Tokens / Net New / API Calls`), truncation-free responsive `2×2` / `4-col` KPI cards + dual-row offline API reference cost pill, 26-week month/weekday heatmap + 14-day bars with click-to-drill-down, `#ag-ta-cursor-tip` instant breakdown tooltips, `Claude & GPT` shared quota pool indicators, `#ag-ta-search-input` real-time search, `Shift+Click` cache-bypass rescan, and `user/config.json` `tokenPricing` overrides — cutting `64.6 KB` from `core/daemon.mjs` and adding an instant `Token Analytics ↗` Settings launcher; `install.mjs` (`install` / `upgrade` / `uninstall` / `doctor`) deploys and hot-reloads both bundled official plugins with Windows NTFS lock-safe in-place sync.
+
 ## [v6.1.7] - 2026-12-01 — M2 Post-Update Cooldown Fix, Token Analytics `/btw` Deduplication & Amark Context-Menu Fix
 
 - **Fixed M2 Cold-Start Auto-Relaunch 60s Cooldown Permanently Exempting Secondary Restarts After Client Updates (`core/daemon.mjs` / `install.mjs`)**:

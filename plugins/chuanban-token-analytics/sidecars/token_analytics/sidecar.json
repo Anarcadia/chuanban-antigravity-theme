@@ -1,0 +1,23 @@
+{
+  "command": "node",
+  "args": [
+    "main.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "Token Analytics",
+  "description": "Read-only local SQLite Token Analytics dashboard (26-week heatmap, equiv. cost, models & quota pools, scenarios, projects, subagents & offline API cost estimation).",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "Token Analytics",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Token Analytics"
+      }
+    ]
+  }
+}
