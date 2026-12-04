@@ -1,5 +1,16 @@
 # Changelog
 
+## [v6.3.3] - 2026-12-04 — Antigravity `2.38.0` Shimmer Track Sync, Distraction-Free Green Metrics, Meadow Popover Palette & Win32 Sidecar Fallback
+
+-   **Fixed Antigravity `2.38.0+` Background-Tab Shimmer Title Wobble (Merged PR #69 by `@ghang` · `core/theme.css`)**:
+    -   Added `.shimmer-text-track` (Antigravity `2.38.0`'s new middle shimmer wrapper) to the `data-ag-window-hidden="1"` pause rule so outer, middle, and inner layers pause in lockstep across both `2.37.0` and `2.38.0+`.
+-   **Distraction-Free Green Context Numerals & Dedicated `meadow` / `forest-night` Quota Popover Palettes (`core/theme.css`)**:
+    -   Replaced harsh red/amber warning tones on bottom-bar context numerals (`span.ag-ctx-ok` / `span.ag-ctx-warn` / `span.ag-ctx-crit`) with a calm pale-green → medium-green → deep-green scale in both light and dark modes.
+    -   Added dedicated sidebar quota popover palettes for Meadow Inkstone (`meadow`: cool transitional sage-white `#F3F6F3` between sidebar `#E9EDE9` and page `#FAFBF9`, inner card `rgba(250, 252, 250, 0.84)`, forest-green `Ultra` badge `#2D5A3E` with zero yellow/orange cast) and Forest Night (`forest-night`: `#1C211D` surface & `#8AD7A5` badge).
+-   **Windows + Antigravity `2.38.0` Non-ASCII Home Directory Sidecar Diagnostics & Standalone Browser Fallback (Issue #68 by `@wannaberosy` · `install.mjs`, `plugins/chuanban-token-analytics/sidecars/token_analytics/main.mjs`)**:
+    -   Added `officialPlugins.sidecarDiagnostics` to `node install.mjs doctor` to inspect the latest `sidecar.log` session (with line-by-line UTF-8 strict decoding + Node 22 built-in `gb18030` fallback for Simplified Chinese Windows `CP936/GBK` error output and `formatCliPathArg()` clean CLI path formatting), flagging upstream `cmd.exe` command truncation (`knownHostBug: "win32_sidecar_non_ascii_cmd_truncation"`, `isPatchFailure: false`).
+    -   Added `node install.mjs token-analytics [--port <port>] [--no-open]` (with clean `SIGINT`/`SIGTERM` child forwarding) and `--open` auto-browser support in `main.mjs --standalone`, bypassing `cmd.exe` completely on non-ASCII Windows user directories.
+
 ## [v6.3.2] - 2026-12-04 — Built-in Manual Sidebar Quota Card, GPU-Safe Hover Sheen & Streamlined Bottom Metrics Pill
 
 -   **Built-in Bottom-Left Manual Sidebar Quota Card (Integrated with permission from `@ghang`'s `ghang-antigravity-local-ui` · `core/runtime.js`, `core/theme.css`, `core/daemon.mjs`)**:

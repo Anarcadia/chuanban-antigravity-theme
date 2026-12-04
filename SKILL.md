@@ -1,9 +1,9 @@
 ---
 name: chuanban-antigravity-theme
-description: Warm-paper editorial theme, Claude-inspired typography, compact context menus, live context metrics capsule, and zero-CDP native Sidecar SQLite Token Analytics for Google Antigravity 2.0 (v6.3.2 Global English Lightweight Edition · aligned with Antigravity 2.38.0+ / 2.37.0+ / 2.36.0+ / 2.34.0+ and Insiders 1.0.20261101+ on macOS, Windows, and Linux). 8 SSoT presets with dual-mode bridge/yield variable injection, default-enabled native context & quota indicator, zero static color tables, zero `.asar` tampering, zero npm dependencies, <1 MB font download (or 0 MB pure native mode), and 2.5s hot-reload user layer. Trigger when the user asks to install, upgrade, customize, or troubleshoot the Chuanban Antigravity Theme.
+description: Warm-paper editorial theme, Claude-inspired typography, compact context menus, live context metrics capsule, and zero-CDP native Sidecar SQLite Token Analytics for Google Antigravity 2.0 (v6.3.3 Global English Lightweight Edition · aligned with Antigravity 2.38.0+ / 2.37.0+ / 2.36.0+ / 2.34.0+ and Insiders 1.0.20261101+ on macOS, Windows, and Linux). 8 SSoT presets with dual-mode bridge/yield variable injection, default-enabled native context & quota indicator, zero static color tables, zero `.asar` tampering, zero npm dependencies, <1 MB font download (or 0 MB pure native mode), and 2.5s hot-reload user layer. Trigger when the user asks to install, upgrade, customize, or troubleshoot the Chuanban Antigravity Theme.
 ---
 
-# Chuanban Antigravity Theme (v6.3.2 · Global Lightweight Edition — AI Agent Deployment Contract)
+# Chuanban Antigravity Theme (v6.3.3 · Global Lightweight Edition — AI Agent Deployment Contract)
 
 ## 0. Mandatory AI Agent Onboarding & Adaptive Language Protocol
 
@@ -105,7 +105,11 @@ Edits inside `user/` take effect automatically within `2.5s` without restarting 
 
 ### Troubleshooting & Rollback
 ```bash
+node install.mjs doctor               # Inspect environment, core integrity, and Sidecar diagnostics
+node install.mjs token-analytics      # Open Token Analytics standalone in default browser (Windows 2.38.0 non-ASCII Sidecar workaround)
 node install.mjs verify --safe-mode   # Bypass user/ layer to isolate custom CSS/JS issues
 node install.mjs rollback             # Restore previous core/ backup snapshot immediately
 node install.mjs uninstall            # Stop daemon, remove autostart & unload live styles (keeps user/)
 ```
+
+- **Windows + Antigravity `2.38.0` non-ASCII user directory Sidecar failure (`exit status 1` / `'TRON_RUN_AS_NODE'`)**: Upstream `language_server.exe` truncates `cmd.exe` Sidecar commands when `USERPROFILE` contains non-ASCII characters (affecting built-in `swarm_board` as well — not a theme patch failure). `node install.mjs doctor` auto-detects this (`officialPlugins.sidecarDiagnostics.knownHostBug: "win32_sidecar_non_ascii_cmd_truncation"`, with GBK/CP936 decoding fallback); run `node install.mjs token-analytics` to open the full dashboard directly in your browser.
