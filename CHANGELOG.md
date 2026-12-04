@@ -1,5 +1,15 @@
 # Changelog
 
+## [v6.3.2] - 2026-12-04 — Built-in Manual Sidebar Quota Card, GPU-Safe Hover Sheen & Streamlined Bottom Metrics Pill
+
+-   **Built-in Bottom-Left Manual Sidebar Quota Card (Integrated with permission from `@ghang`'s `ghang-antigravity-local-ui` · `core/runtime.js`, `core/theme.css`, `core/daemon.mjs`)**:
+    -   **Pure Manual Click-to-Refresh & Zero Background Polling**: Removed all background polling and passive trigger paths; displays cached snapshots at rest and queries once only on explicit user click (15s cooldown guard), with `modules.quotaBar: false` opt-out and `window.__ag_teardown_quota_bar_fn` takeover hook for external community extensions.
+    -   **Quiet Monochrome Rest + Prism-Sweep Color Reveal & GPU Compositing Hardening**: Progress bars and percentage numerals rest in subtle desaturated gray and reveal left-to-right behind the diagonal `-22deg` prism hover sheen. Eliminated Chromium/ANGLE GPU stripe artifacts on Windows/integrated GPUs and fractional DPI displays by removing `filter: blur(0.4px)`, `will-change`, `isolation: isolate`, subpixel `scale(1.003)`, and `clip-path` animations (using GPU-safe integer `translateY(-1px)`, `1px` top specular edge, and `scaleX(0→1)` fill sweep).
+    -   **Tall-Slim Typography & Clean Card Details**: Raised card breathing room (`~86px`), adopted condensed tall-slim typography (`SF Compact Display` / condensed `Google Sans Flex` `"wdth" 80`) with crisp `400`-weight numerals across both the sidebar card and expanded detail popover, removed the redundant active badge inside the popover, and placed styles in the always-active `CORE_WIDGETS` layer for full `native` light/dark support.
+-   **Streamlined Bottom-Bar Metrics Pill & Clean Native Quota Panel (`core/daemon.mjs`, `core/theme.css`, `core/runtime.js`)**:
+    -   Simplified the bottom-bar capsule to `{tok/s} · {used}/{limit} [○]` (e.g., `35tok/s · 256/512k` with the context ring aligned to the far right next to voice/send controls; full mode aligned to `{tok/s} · {used}/{limit} · Out ... [○]`).
+    -   Removed the injected `Token Analytics ↗` header button from Antigravity's native `[data-testid="model-quota-panel"]` popup (Settings sidebar and standalone entries remain unchanged).
+
 ## [v6.3.1] - 2026-12-04 — Unified Bottom-Bar Metrics & Official Quota Bridge + Gemini 4 Published API Rates
 
 -   **Unified Bottom-Bar Metrics Capsule & Official Quota Popover Bridge (`core/daemon.mjs`, `core/runtime.js`, `core/theme.css`)**:

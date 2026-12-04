@@ -489,7 +489,7 @@ function resolveActiveChannelEndpoints(channelMode = 'auto', userCfg = {}) {
 // ============================================================================
 // 2. 动态构建注入载荷（支持 core/ + user/ 实时合并与热更新签名）
 // ============================================================================
-const BASE_VERSION = '20261204-v6.3.1-en';
+const BASE_VERSION = '20261204-v6.3.2-en';
 let cachedBundleSig = '';
 let cachedInjectScript = '';
 let cachedIframeInjectScript = '';
@@ -3790,6 +3790,7 @@ function rebuildBundleIfNeeded(opts = {}) {
     {
       i18n: true,
       metrics: true,
+      quotaBar: true,
       tokenAnalytics: true,
       composerWaxSeal: true,
       perfShield: true,
@@ -3860,7 +3861,7 @@ function rebuildBundleIfNeeded(opts = {}) {
     normalizedSelectors.excludeI18n.trim() &&
     !normalizedSelectors.excludeI18n.includes('ag-live-metrics-pill')
   ) {
-    normalizedSelectors.excludeI18n += ', .ag-live-metrics-pill, [data-ag-metrics-pill]';
+    normalizedSelectors.excludeI18n += ', .ag-live-metrics-pill, [data-ag-metrics-pill], [data-ag-quota-ui="1"]';
   }
   if (
     typeof normalizedSelectors.excludeI18n === 'string' &&
@@ -6045,7 +6046,12 @@ function parseConversationMetrics(cascadeId, endpointOrDir, precomputedState = n
     const ringVisualPct = last.ctx > 0 && clampedPct < 5 ? 5 : clampedPct;
     const ringCircum = 36.44;
     const ringOffset = (ringCircum * (1 - ringVisualPct / 100)).toFixed(2);
-    const ringSvg = `<svg class="ag-ctx-ring ${ctxClass}" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle class="ag-ctx-ring-track" cx="8" cy="8" r="5.8" fill="none" stroke-width="2.1"/><circle class="ag-ctx-ring-fill" cx="8" cy="8" r="5.8" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="${ringCircum}" stroke-dashoffset="${ringOffset}" transform="rotate(-90 8 8)"/></svg>`;
+    const ringSvg = `<svg class="ag-ctx-ring ag-ctx-ring-right ${ctxClass}" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle class="ag-ctx-ring-track" cx="8" cy="8" r="5.8" fill="none" stroke-width="2.1"/><circle class="ag-ctx-ring-fill" cx="8" cy="8" r="5.8" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="${ringCircum}" stroke-dashoffset="${ringOffset}" transform="rotate(-90 8 8)"/></svg>`;
+    const usedTokStr = fmtTok(last.ctx);
+    const ctxRatioStr =
+      usedTokStr.endsWith('k') && limitStr.endsWith('k')
+        ? `${usedTokStr.slice(0, -1)}/${limitStr}`
+        : `${usedTokStr}/${limitStr}`;
     const cachePctInt = Math.max(0, Math.min(100, Math.round(Number(lastCacheRate) || 0)));
     const resolveCacheTier = (rateVal) =>
       rateVal >= 95 ? 'good' : rateVal >= 90 ? 'fair' : rateVal >= 50 ? 'low' : 'bad';
@@ -6094,17 +6100,15 @@ function parseConversationMetrics(cascadeId, endpointOrDir, precomputedState = n
       const subInlineHtml =
         childCount > 0 ? `<span class="ag-sep">·</span><span class="ag-sub-badge">+${childCount} sub</span>` : '';
       inlineHtml = [
-        ringSvg,
-        `<span class="ag-ring-after ${ctxClass}">${clampedPct}%</span>`,
+        `<span class="ag-ring-after">${Math.round(displayTps)}tok/s</span>`,
         `<span class="ag-sep">·</span>`,
-        `<span class="ag-pill-cache-seg">${isEnMetrics ? 'Cache' : '缓'} ${cachePctInt}%</span>`,
-        `<span class="ag-sep">·</span>`,
-        `<span>${Math.round(displayTps)} tok/s</span>`,
+        `<span class="${ctxClass}">${ctxRatioStr}</span>`,
         `<span class="ag-sep">·</span>`,
         `<span>Out ${fmtTok(last.outTok)}</span>`,
         compactPillTag,
         subInlineHtml,
-        zhWarnInlineHtml
+        zhWarnInlineHtml,
+        ringSvg
       ].join('');
 
       const turnOutDetailEn = turnAllThinkUnreported
@@ -6179,12 +6183,12 @@ function parseConversationMetrics(cascadeId, endpointOrDir, precomputedState = n
           ].join('');
     } else {
       inlineHtml = [
-        ringSvg,
-        `<span class="ag-ring-after ${ctxClass}">${clampedPct}%</span>`,
+        `<span class="ag-ring-after">${Math.round(displayTps)}tok/s</span>`,
         `<span class="ag-sep">·</span>`,
-        `<span class="ag-pill-cache-seg">${isEnMetrics ? 'Cache' : '缓'} ${cachePctInt}%</span>`,
+        `<span class="${ctxClass}">${ctxRatioStr}</span>`,
         compactPillTag,
-        zhWarnInlineHtml
+        zhWarnInlineHtml,
+        ringSvg
       ].join('');
 
       const turnDisplayNum = userStepsCount > 0 ? userStepsCount : last.idx + 1;
