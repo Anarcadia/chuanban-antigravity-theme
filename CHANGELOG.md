@@ -1,6 +1,6 @@
 # Changelog
 
-## [v6.2.3] - 2026-12-04 — Antigravity `2.38.0` Alignment, Windows PDF/Registry Fixes & Token Analytics Upgrades
+## [v6.3.0] - 2026-12-04 — Antigravity `2.38.0` Alignment, Windows PDF/Registry Fixes & Token Analytics Upgrades
 
 -   **Full Antigravity `2.38.0` Alignment (`core/theme.css`, `core/runtime.js`, `install.mjs`)**:
     -   **Fixed `2.38.0` Winter Snow Overlay Occluding the Composer Input (#64 by `@Kanade-Tachibana2525`)**: Excluded `[data-testid^="holiday-"]` and `.pointer-events-none.absolute.inset-0` from all 5 top-tray heuristics via `:not(:where(...))` (zero specificity inflation), restoring full composer visibility, top card radii, and `Hide snow` pill styling.
