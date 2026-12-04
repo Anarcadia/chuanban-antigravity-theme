@@ -1,5 +1,19 @@
 # Changelog
 
+## [v6.2.3] - 2026-12-04 — Antigravity `2.38.0` Alignment, Windows PDF/Registry Fixes & Token Analytics Upgrades
+
+-   **Full Antigravity `2.38.0` Alignment (`core/theme.css`, `core/runtime.js`, `install.mjs`)**:
+    -   **Fixed `2.38.0` Winter Snow Overlay Occluding the Composer Input (#64 by `@Kanade-Tachibana2525`)**: Excluded `[data-testid^="holiday-"]` and `.pointer-events-none.absolute.inset-0` from all 5 top-tray heuristics via `:not(:where(...))` (zero specificity inflation), restoring full composer visibility, top card radii, and `Hide snow` pill styling.
+    -   **Default-Enabled Official Bottom-Right Context & Quota Ring + Warning-Color Guard + Panel Jump Link**: `install.mjs` (`ensureHostContextUsageIndicatorDefault()`) atomically enables `userSettings.contextUsageIndicatorEnabled` in `~/.gemini/config/config.json` when unset (`undefined`), strictly preserving explicit user opt-outs (`false`); preserved the `>=80%` amber `.text-warning` ring color on `[data-testid="context-usage-indicator"]` and added a compact `Token Analytics ↗` jump button to `[data-testid="model-quota-panel"]`.
+-   **Windows Performance, Registry Loop & UI Reliability Fixes**:
+    -   **Eliminated Severe Side-Panel PDF Lag Under Non-Native Presets (#61 by `@isshiki615`)**: Replaced root-level `body:not(:has([data-plugin-theme-wallpaper="chat"]))` with a plain attribute `body[data-ag-has-chat-wallpaper="1"]` synced by `01-theme-bridge.js` (eliminating Blink full-document `:has()` invalidation storms during `.pdf-sdk-root` mutations) and excluded `.pdf-sdk-root` from observer scans.
+    -   **Eliminated Windows 30s PowerShell Self-Heal CPU Loop (#63 by `@rsea2z`)**: Switched Win32 registry patching/cleaning from slow PowerShell Registry Provider cmdlets to direct .NET `[Microsoft.Win32.Registry]` APIs, raised timeouts (`30s` / `15s`), and added exponential retry backoff (`60s → 300s → 900s → 3600s`) on failures.
+    -   **Fixed Background-Tab Shimmer Drift & Code-Copy Extra Whitespace (#65 by `@ghang`)**: Paused outer `.shimmer-text-mask` alongside `.shimmer-text-content` when hidden under `perfShield`, and switched right-click selection copy to native `document.execCommand('copy')` with fallback to `copyText()`.
+    -   **Antigravity Insiders Timestamp-Build Update Compatibility (#60 by `@linziyanleo`)**: Added per-channel compatibility checks supporting macOS Insiders `1.0.YYYYMMDDHHMMSS` builds alongside Stable `2.34.0+`, plus Amark workspace targeting hardening on full-screen new chat.
+-   **Token Analytics Sidecar Upgrades (`plugins/chuanban-token-analytics/`)**:
+    -   **Modifier-Free Multi-Date Union Filtering (#62 by `@37chengshan`)**: Click multiple days directly on the 26-week heatmap or 14-day bar chart to aggregate union metrics, with automatic range-collapsing chips and one-click clear.
+    -   **Optional On-Demand Official Live Quota Cards (`quota_cli.mjs`)**: 100% offline with zero background polling by default; clicking `Live Quota` / `Query Quota` manually runs official `agy usage --json` via `execFile` (`60s` cache + `15s` debounce) and renders responsive dual-pool quota progress cards with cycle time-pace ticks, weekly-exhausted 5h interlock, and pool cross-filtering.
+
 ## [v6.2.2] - 2026-12-02 — M1 + M2 Auto-Load & Level-Triggered Recovery Overhaul
 
 -   **Eliminated False Permanent Host Blacklisting & Closed M1/M2 Launch Gaps (**`install.mjs` **/** `core/daemon.mjs`**)**:

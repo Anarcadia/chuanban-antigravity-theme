@@ -489,7 +489,7 @@ function resolveActiveChannelEndpoints(channelMode = 'auto', userCfg = {}) {
 // ============================================================================
 // 2. 动态构建注入载荷（支持 core/ + user/ 实时合并与热更新签名）
 // ============================================================================
-const BASE_VERSION = '20261202-v6.2.2-en';
+const BASE_VERSION = '20261204-v6.2.3-en';
 let cachedBundleSig = '';
 let cachedInjectScript = '';
 let cachedIframeInjectScript = '';
@@ -540,13 +540,14 @@ let lastUpgradeTriggerAt = 0;
 let lastUpdateErrorAt = 0;
 let lastUpgradeError = '';
 let updateUpgradeWatchdog = null;
-let cachedHostAppVersion = { version: null, probedAt: 0, promise: null };
+let cachedHostAppVersions = { versions: null, probedAt: 0, promise: null };
 let updateCheckState = {
   loaded: false,
   checkedAt: null,
   source: null,
   latestVersion: null,
   minAntigravityVersion: null,
+  minInsidersBuild: null,
   minNodeVersion: null,
   hostAppVersion: null,
   dismissedVersion: null,
@@ -735,74 +736,175 @@ function isPatchMinVersionSatisfied(currentVer, minVer) {
   return compareUpdateSemverTuples(cur, min) >= 0;
 }
 
-async function resolveHostAppVersionAsync({ force = false } = {}) {
-  const now = Date.now();
-  if (!force && cachedHostAppVersion.probedAt > 0 && now - cachedHostAppVersion.probedAt < UPDATE_HOST_VERSION_TTL_MS) {
-    return cachedHostAppVersion.version;
+const INSIDERS_TIMESTAMP_VER_RE = /^1\.0\.(20\d{12})(?:\.\d+)?(?:[-+].*)?$/;
+const DEFAULT_MIN_INSIDERS_BUILD = '20261101000000';
+
+function normalizeInsidersBuildFloor(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  return /^\d{14}$/.test(s) ? s : null;
+}
+
+function isHostAppVersionCompatible(hostVer, minVer, minInsidersBuild = null) {
+  if (!minVer || !hostVer) return true;
+  const raw = String(hostVer).trim();
+  if (!raw) return true;
+  const insidersMatch = raw.match(INSIDERS_TIMESTAMP_VER_RE);
+  if (insidersMatch) {
+    const floor = normalizeInsidersBuildFloor(minInsidersBuild) || DEFAULT_MIN_INSIDERS_BUILD;
+    return insidersMatch[1] >= floor;
   }
-  if (cachedHostAppVersion.promise) return cachedHostAppVersion.promise;
+  return isPatchMinVersionSatisfied(raw, minVer);
+}
+
+function evaluateHostAppCompatibility({
+  channel = 'auto',
+  channelVersions = null,
+  activeChannels = [],
+  fallbackVersion = null,
+  minAntigravityVersion = null,
+  minInsidersBuild = null
+} = {}) {
+  const normChannel = channel === 'stable' || channel === 'insiders' ? channel : 'auto';
+  const versions = channelVersions && typeof channelVersions === 'object' ? channelVersions : {};
+  const checkSingle = (ch, ver) => ({
+    channel: ch,
+    version: ver || null,
+    compatible: isHostAppVersionCompatible(ver, minAntigravityVersion, minInsidersBuild)
+  });
+
+  if (normChannel === 'stable' || normChannel === 'insiders') {
+    const explicitVer = versions[normChannel] || null;
+    if (explicitVer) return checkSingle(normChannel, explicitVer);
+    // Only use cached fallback when no fresh per-channel probe exists yet.
+    const hasProbe = Object.prototype.hasOwnProperty.call(versions, normChannel);
+    return checkSingle(normChannel, hasProbe ? null : fallbackVersion);
+  }
+
+  const installed = ['stable', 'insiders'].filter((ch) => Boolean(versions[ch]));
+  if (installed.length === 0) {
+    return checkSingle('auto', fallbackVersion);
+  }
+  const activeSet = new Set(Array.isArray(activeChannels) ? activeChannels : []);
+  const running = installed.filter((ch) => activeSet.has(ch));
+  const targetChannels = running.length > 0 ? running : installed;
+  const checks = targetChannels.map((ch) => checkSingle(ch, versions[ch]));
+  return checks.find((c) => c.compatible) || checks[0];
+}
+
+function formatHostIncompatibleError(version, minAntigravityVersion, minInsidersBuild = null) {
+  const raw = String(version || '').trim();
+  if (INSIDERS_TIMESTAMP_VER_RE.test(raw)) {
+    const floor = normalizeInsidersBuildFloor(minInsidersBuild) || DEFAULT_MIN_INSIDERS_BUILD;
+    return `Antigravity Insiders build >= ${floor} required (current: ${raw})`;
+  }
+  return `Antigravity >= ${minAntigravityVersion} required (current: ${raw || 'unknown'})`;
+}
+
+function getAttachedHostChannels() {
+  const channels = new Set();
+  for (const [, entry] of attachedTargets.entries()) {
+    const ch = entry?.endpoint?.channel;
+    if (ch === 'stable' || ch === 'insiders') channels.add(ch);
+  }
+  return [...channels];
+}
+
+async function resolveHostAppVersionsAsync({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && cachedHostAppVersions.probedAt > 0 && now - cachedHostAppVersions.probedAt < UPDATE_HOST_VERSION_TTL_MS) {
+    return cachedHostAppVersions.versions;
+  }
+  if (cachedHostAppVersions.promise) return cachedHostAppVersions.promise;
 
   const p = (async () => {
     const home = os.homedir();
-    let detected = null;
+    const detected = { stable: null, insiders: null };
     try {
       if (process.platform === 'darwin') {
-        const candidates = [
-          '/Applications/Antigravity.app/Contents/Info.plist',
-          path.join(home, 'Applications', 'Antigravity.app', 'Contents', 'Info.plist'),
-          '/Applications/Antigravity - Insiders.app/Contents/Info.plist',
-          path.join(home, 'Applications', 'Antigravity - Insiders.app', 'Contents', 'Info.plist')
-        ];
-        for (const plist of candidates) {
-          if (!fs.existsSync(plist)) continue;
-          const xml = fs.readFileSync(plist, 'utf8');
-          const m = xml.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
-          if (m && m[1]) {
-            detected = m[1].trim();
-            break;
+        const channelPlists = {
+          stable: [
+            '/Applications/Antigravity.app/Contents/Info.plist',
+            path.join(home, 'Applications', 'Antigravity.app', 'Contents', 'Info.plist')
+          ],
+          insiders: [
+            '/Applications/Antigravity - Insiders.app/Contents/Info.plist',
+            path.join(home, 'Applications', 'Antigravity - Insiders.app', 'Contents', 'Info.plist')
+          ]
+        };
+        for (const [ch, candidates] of Object.entries(channelPlists)) {
+          for (const plist of candidates) {
+            if (!fs.existsSync(plist)) continue;
+            const xml = fs.readFileSync(plist, 'utf8');
+            const m = xml.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
+            if (m && m[1]) {
+              detected[ch] = m[1].trim();
+              break;
+            }
           }
         }
       } else if (process.platform === 'linux') {
-        const candidates = [
-          '/usr/share/antigravity/resources/app/package.json',
-          '/opt/Antigravity/resources/app/package.json',
-          '/usr/share/antigravity-insiders/resources/app/package.json'
-        ];
-        for (const pkgPath of candidates) {
-          if (!fs.existsSync(pkgPath)) continue;
-          const pkg = readJsonSafe(pkgPath, null);
-          if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) {
-            detected = pkg.version.trim();
-            break;
+        const channelPkgs = {
+          stable: [
+            '/usr/share/antigravity/resources/app/package.json',
+            '/opt/Antigravity/resources/app/package.json'
+          ],
+          insiders: [
+            '/usr/share/antigravity-insiders/resources/app/package.json',
+            '/opt/Antigravity - Insiders/resources/app/package.json'
+          ]
+        };
+        for (const [ch, candidates] of Object.entries(channelPkgs)) {
+          for (const pkgPath of candidates) {
+            if (!fs.existsSync(pkgPath)) continue;
+            const pkg = readJsonSafe(pkgPath, null);
+            if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) {
+              detected[ch] = pkg.version.trim();
+              break;
+            }
           }
         }
       } else if (process.platform === 'win32') {
         const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
         const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
-        const exeCandidates = [
-          path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
-          path.join(progFiles, 'Antigravity', 'Antigravity.exe'),
-          path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-        ];
-        const existingExe = exeCandidates.find((exe) => fs.existsSync(exe)) || '';
-        if (existingExe) {
-          const ps = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-Item -LiteralPath '${existingExe.replace(/'/g, "''")}').VersionInfo.ProductVersion`;
+        const stableExe =
+          [
+            path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
+            path.join(progFiles, 'Antigravity', 'Antigravity.exe')
+          ].find((exe) => fs.existsSync(exe)) || '';
+        const insidersExe =
+          [
+            path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
+            path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
+          ].find((exe) => fs.existsSync(exe)) || '';
+        if (stableExe || insidersExe) {
+          const ps = [
+            `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
+            `$ErrorActionPreference = 'SilentlyContinue'`,
+            `$s = ${stableExe ? `(Get-Item -LiteralPath '${stableExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
+            `$i = ${insidersExe ? `(Get-Item -LiteralPath '${insidersExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
+            `@{ stable = $s; insiders = $i } | ConvertTo-Json -Compress`
+          ].join('; ');
           const r = await execFileAsync(
             'powershell',
             ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps],
             3000
           );
           if (r.ok && r.stdout.trim()) {
-            detected = r.stdout.trim();
+            try {
+              const info = JSON.parse(r.stdout.trim());
+              if (typeof info.stable === 'string' && info.stable.trim()) detected.stable = info.stable.trim();
+              if (typeof info.insiders === 'string' && info.insiders.trim()) detected.insiders = info.insiders.trim();
+            } catch {}
           }
         }
       }
     } catch {}
-    cachedHostAppVersion = { version: detected, probedAt: Date.now(), promise: null };
+    cachedHostAppVersions = { versions: detected, probedAt: Date.now(), promise: null };
     return detected;
   })();
 
-  cachedHostAppVersion.promise = p;
+  cachedHostAppVersions.promise = p;
   return p;
 }
 
@@ -824,6 +926,7 @@ function readUpdateCacheFromDisk() {
         typeof parsed.minAntigravityVersion === 'string' && parsed.minAntigravityVersion.trim()
           ? parsed.minAntigravityVersion.trim()
           : null,
+      minInsidersBuild: normalizeInsidersBuildFloor(parsed.minInsidersBuild),
       minNodeVersion:
         typeof parsed.minNodeVersion === 'string' && parsed.minNodeVersion.trim() ? parsed.minNodeVersion.trim() : null,
       hostAppVersion:
@@ -907,13 +1010,35 @@ function getPublicUpdateStatus() {
   }
   const currentVersion = getInstalledCurrentVersion();
   const latestVersion = updateCheckState.latestVersion || null;
-  const hostAppVersion = cachedHostAppVersion.version || updateCheckState.hostAppVersion || null;
   const minAntigravityVersion = updateCheckState.minAntigravityVersion || null;
+  const minInsidersBuild = updateCheckState.minInsidersBuild || null;
   const minNodeVersion = updateCheckState.minNodeVersion || null;
+  const hostEval = evaluateHostAppCompatibility({
+    channel: activeConfig?.channel || CLI_CHANNEL || 'auto',
+    channelVersions: cachedHostAppVersions.versions,
+    activeChannels: getAttachedHostChannels(),
+    fallbackVersion: updateCheckState.hostAppVersion || null,
+    minAntigravityVersion,
+    minInsidersBuild
+  });
+  const hostAppVersion = hostEval.version;
   const semverNewer = Boolean(latestVersion && isPatchUpdateNewer(currentVersion, latestVersion));
-  const hostCompatible = isPatchMinVersionSatisfied(hostAppVersion, minAntigravityVersion);
+  const hostCompatible = hostEval.compatible;
   const nodeCompatible = isPatchMinVersionSatisfied(process.versions.node, minNodeVersion);
   const incompatibleHost = Boolean(semverNewer && !hostCompatible);
+  const hostCompatibilityBlocker = incompatibleHost
+    ? {
+        channel:
+          hostEval.channel === 'insiders' || INSIDERS_TIMESTAMP_VER_RE.test(String(hostAppVersion || ''))
+            ? 'insiders'
+            : 'stable',
+        minimum:
+          hostEval.channel === 'insiders' || INSIDERS_TIMESTAMP_VER_RE.test(String(hostAppVersion || ''))
+            ? normalizeInsidersBuildFloor(minInsidersBuild) || DEFAULT_MIN_INSIDERS_BUILD
+            : minAntigravityVersion || '2.34.0',
+        current: hostAppVersion || null
+      }
+    : null;
   const incompatibleNode = Boolean(semverNewer && !nodeCompatible);
   const updateAvailable = Boolean(semverNewer && hostCompatible && nodeCompatible);
   const dismissedVersion = updateCheckState.dismissedVersion || null;
@@ -924,15 +1049,23 @@ function getPublicUpdateStatus() {
     !RUN_ONCE &&
     enabled &&
     minAntigravityVersion &&
-    cachedHostAppVersion.probedAt === 0 &&
-    !cachedHostAppVersion.promise
+    cachedHostAppVersions.probedAt === 0 &&
+    !cachedHostAppVersions.promise
   ) {
-    void resolveHostAppVersionAsync().then((ver) => {
-      if (ver && ver !== updateCheckState.hostAppVersion) {
-        updateCheckState.hostAppVersion = ver;
-        if (!daemonExiting && attachedTargets.size > 0) {
-          broadcastUpdateStatusToTargets(getPublicUpdateStatus());
-        }
+    void resolveHostAppVersionsAsync().then((versions) => {
+      const refreshed = evaluateHostAppCompatibility({
+        channel: activeConfig?.channel || CLI_CHANNEL || 'auto',
+        channelVersions: versions,
+        activeChannels: getAttachedHostChannels(),
+        fallbackVersion: updateCheckState.hostAppVersion || null,
+        minAntigravityVersion: updateCheckState.minAntigravityVersion || null,
+        minInsidersBuild: updateCheckState.minInsidersBuild || null
+      });
+      if (refreshed.version && refreshed.version !== updateCheckState.hostAppVersion) {
+        updateCheckState.hostAppVersion = refreshed.version;
+      }
+      if (!daemonExiting && attachedTargets.size > 0) {
+        broadcastUpdateStatusToTargets(getPublicUpdateStatus());
       }
     });
   }
@@ -942,6 +1075,7 @@ function getPublicUpdateStatus() {
     latestVersion,
     updateAvailable,
     incompatibleHost,
+    hostCompatibilityBlocker,
     incompatibleNode,
     hostAppVersion,
     minAntigravityVersion,
@@ -963,7 +1097,7 @@ function getPublicUpdateStatus() {
 function getUpdateStatusPreloadSig() {
   if (SAFE_MODE || activeConfig?.modules?.updateCheck === false) return 'off';
   const st = getPublicUpdateStatus();
-  return `${st.currentVersion || ''}|${st.latestVersion || ''}|${st.updateAvailable ? 1 : 0}|${st.dismissed ? 1 : 0}|${st.incompatibleHost ? 1 : 0}|${st.incompatibleNode ? 1 : 0}|${st.checkedAt || ''}|${st.checking ? 1 : 0}|${st.upgrading ? 1 : 0}|${st.upgradeError || ''}`;
+  return `${st.currentVersion || ''}|${st.latestVersion || ''}|${st.updateAvailable ? 1 : 0}|${st.dismissed ? 1 : 0}|${st.incompatibleHost ? 1 : 0}|${st.incompatibleNode ? 1 : 0}|${st.hostAppVersion || ''}|${st.checkedAt || ''}|${st.checking ? 1 : 0}|${st.upgrading ? 1 : 0}|${st.upgradeError || ''}`;
 }
 
 function broadcastUpdateStatusToTargets(statusPayload) {
@@ -1227,6 +1361,7 @@ async function checkForPatchUpdateAsync({ force = false } = {}) {
               typeof parsed.minAntigravityVersion === 'string' && parsed.minAntigravityVersion.trim()
                 ? parsed.minAntigravityVersion.trim()
                 : null,
+            minInsidersBuild: normalizeInsidersBuildFloor(parsed.minInsidersBuild),
             minNodeVersion:
               typeof parsed.minNodeVersion === 'string' && parsed.minNodeVersion.trim()
                 ? parsed.minNodeVersion.trim()
@@ -1242,7 +1377,7 @@ async function checkForPatchUpdateAsync({ force = false } = {}) {
 
     const r2Url = loopbackCfg ? loopbackCfg.r2Url : UPDATE_OFFICIAL_R2_URL;
     const ghUrl = loopbackCfg ? loopbackCfg.ghUrl : UPDATE_OFFICIAL_GH_URL;
-    const hostVersionPromise = resolveHostAppVersionAsync().catch(() => null);
+    const hostVersionsPromise = resolveHostAppVersionsAsync({ force }).catch(() => null);
 
     const collected = [];
     const mirrorPromises = [
@@ -1282,13 +1417,22 @@ async function checkForPatchUpdateAsync({ force = false } = {}) {
       return false;
     }
 
-    const hostAppVersion = await hostVersionPromise;
+    const hostVersions = await hostVersionsPromise;
     const checkedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const prevDismissed = updateCheckState.dismissedVersion || null;
     const minAntigravityVersion = resolved.minAntigravityVersion || null;
+    const minInsidersBuild = normalizeInsidersBuildFloor(resolved.minInsidersBuild);
     const minNodeVersion = resolved.minNodeVersion || null;
     const semverNewer = isPatchUpdateNewer(currentVersion, resolved.latestVersion);
-    const hostCompatible = isPatchMinVersionSatisfied(hostAppVersion, minAntigravityVersion);
+    const hostEval = evaluateHostAppCompatibility({
+      channel: activeConfig?.channel || CLI_CHANNEL || 'auto',
+      channelVersions: hostVersions,
+      activeChannels: getAttachedHostChannels(),
+      minAntigravityVersion,
+      minInsidersBuild
+    });
+    const hostAppVersion = hostEval.version;
+    const hostCompatible = hostEval.compatible;
     const nodeCompatible = isPatchMinVersionSatisfied(process.versions.node, minNodeVersion);
     const incompatibleHost = Boolean(semverNewer && !hostCompatible);
     const incompatibleNode = Boolean(semverNewer && !nodeCompatible);
@@ -1300,6 +1444,7 @@ async function checkForPatchUpdateAsync({ force = false } = {}) {
       latestVersion: resolved.latestVersion,
       updateAvailable,
       minAntigravityVersion,
+      ...(minInsidersBuild ? { minInsidersBuild } : {}),
       minNodeVersion,
       hostAppVersion,
       incompatibleHost,
@@ -1412,7 +1557,11 @@ function triggerInPlaceHotUpgradeAsync() {
 
   const statusNow = getPublicUpdateStatus();
   if (statusNow.incompatibleHost && statusNow.minAntigravityVersion) {
-    lastUpgradeError = `Antigravity >= ${statusNow.minAntigravityVersion} required (current: ${statusNow.hostAppVersion || 'unknown'})`;
+    lastUpgradeError = formatHostIncompatibleError(
+      statusNow.hostAppVersion,
+      statusNow.minAntigravityVersion,
+      updateCheckState.minInsidersBuild
+    );
     broadcastUpdateStatusToTargets(getPublicUpdateStatus());
     return false;
   }
@@ -7771,6 +7920,7 @@ function attachTarget(target, endpoint) {
                   latestVersion: updateCheckState.latestVersion,
                   updateAvailable: statusBefore.updateAvailable,
                   minAntigravityVersion: updateCheckState.minAntigravityVersion,
+                  ...(updateCheckState.minInsidersBuild ? { minInsidersBuild: updateCheckState.minInsidersBuild } : {}),
                   minNodeVersion: updateCheckState.minNodeVersion,
                   hostAppVersion: statusBefore.hostAppVersion,
                   incompatibleHost: statusBefore.incompatibleHost,
@@ -7794,6 +7944,7 @@ function attachTarget(target, endpoint) {
                 latestVersion: updateCheckState.latestVersion,
                 updateAvailable: statusBefore.updateAvailable,
                 minAntigravityVersion: updateCheckState.minAntigravityVersion,
+                ...(updateCheckState.minInsidersBuild ? { minInsidersBuild: updateCheckState.minInsidersBuild } : {}),
                 minNodeVersion: updateCheckState.minNodeVersion,
                 hostAppVersion: statusBefore.hostAppVersion,
                 incompatibleHost: statusBefore.incompatibleHost,
@@ -8676,8 +8827,12 @@ function computeColdStartTakeoverWindowSec(proc, endpoint) {
 }
 
 const WIN32_LNK_SIG_FILE = path.join(os.tmpdir(), 'ag-win32-lnk-sig.json');
+const WIN32_LNK_HEAL_BACKOFF_MS = [60000, 300000, 900000, 3600000];
 let isWin32LnkHealing = false;
 let lastWin32ExeSigMem = null;
+let lastWin32HealAttemptSig = '';
+let win32LnkHealConsecutiveFailures = 0;
+let win32LnkHealNextRetryAt = 0;
 
 function ensureWin32CdpShortcutsIfUpdated(forceHeal = false) {
   if (SAFE_MODE || RUN_ONCE || process.platform !== 'win32' || isWin32LnkHealing) return;
@@ -8702,7 +8857,13 @@ function ensureWin32CdpShortcutsIfUpdated(forceHeal = false) {
     const saved = readJsonSafe(WIN32_LNK_SIG_FILE, null);
     lastWin32ExeSigMem = saved && typeof saved.sig === 'string' ? saved.sig : '';
   }
+  if (currentSig !== lastWin32HealAttemptSig) {
+    lastWin32HealAttemptSig = currentSig;
+    win32LnkHealConsecutiveFailures = 0;
+    win32LnkHealNextRetryAt = 0;
+  }
   if (!forceHeal && currentSig === lastWin32ExeSigMem) return;
+  if (!forceHeal && Date.now() < win32LnkHealNextRetryAt) return;
 
   const allowStable = activeConfig.channel !== 'insiders';
   const allowInsiders = activeConfig.channel !== 'stable';
@@ -8746,15 +8907,17 @@ function ensureWin32CdpShortcutsIfUpdated(forceHeal = false) {
     `    }`,
     `  }`,
     `}`,
-    `$hkcuClasses = 'HKCU:\\Software\\Classes'; $hklmClasses = 'HKLM:\\Software\\Classes'`,
+    `$hkcuRoot = [Microsoft.Win32.Registry]::CurrentUser; $hklmRoot = [Microsoft.Win32.Registry]::LocalMachine`,
+    `$classesPrefix = 'Software\\Classes'`,
     `$shellContainers = @('Directory\\shell', 'Directory\\Background\\shell', '*\\shell', 'Drive\\shell')`,
     `function Heal-AgVerb([string]$relVerbPath) {`,
-    `  $hkcuVerb = Join-Path $hkcuClasses $relVerbPath; $hkcuCmd = Join-Path $hkcuVerb 'command'`,
-    `  $hklmVerb = Join-Path $hklmClasses $relVerbPath; $hklmCmd = Join-Path $hklmVerb 'command'`,
-    `  $srcCmdPath = if (Test-Path -LiteralPath $hkcuCmd) { $hkcuCmd } elseif (Test-Path -LiteralPath $hklmCmd) { $hklmCmd } else { $null }`,
-    `  if (-not $srcCmdPath) { return }`,
+    `  $verbSub = "$classesPrefix\\$relVerbPath"; $cmdSub = "$verbSub\\command"`,
+    `  $hkcuCmdKey = $null; $hklmCmdKey = $null`,
     `  try {`,
-    `    $rawCmd = [string](Get-Item -LiteralPath $srcCmdPath -ErrorAction Stop).GetValue('')`,
+    `    $hkcuCmdKey = $hkcuRoot.OpenSubKey($cmdSub)`,
+    `    $srcCmdKey = if ($hkcuCmdKey) { $hkcuCmdKey } else { $hklmCmdKey = $hklmRoot.OpenSubKey($cmdSub); $hklmCmdKey }`,
+    `    if (-not $srcCmdKey) { return }`,
+    `    $rawCmd = [string]$srcCmdKey.GetValue('')`,
     `    $m = [regex]::Match($rawCmd.Trim(), '^(?:"([^"]+\\.exe)"|([^\\s"]+\\.exe))(?:\\s+(.*))?$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)`,
     `    if (-not $m.Success) { return }`,
     `    $exe = if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }`,
@@ -8763,25 +8926,45 @@ function ensureWin32CdpShortcutsIfUpdated(forceHeal = false) {
     `    if (-not (($leaf -ieq 'Antigravity.exe' -and $allowStable) -or ($leaf -ieq 'Antigravity - Insiders.exe' -and $allowInsiders))) { return }`,
     `    if ($tail -match '(^|\\s)--remote-debugging-port(=|\\s|$)') { return }`,
     `    $newCmd = if ($tail) { '"' + $exe + '" --remote-debugging-port=0 ' + $tail } else { '"' + $exe + '" --remote-debugging-port=0' }`,
-    `    $createdVerb = -not (Test-Path -LiteralPath $hkcuVerb); $shadowedHklm = -not (Test-Path -LiteralPath $hkcuCmd)`,
-    `    if (-not (Test-Path -LiteralPath $hkcuCmd)) { [void](New-Item -Path $hkcuCmd -Force -ErrorAction Stop) }`,
-    `    if ($shadowedHklm -and (Test-Path -LiteralPath $hklmVerb)) {`,
-    `      $sv = Get-Item -LiteralPath $hklmVerb -ErrorAction SilentlyContinue`,
-    `      if ($sv) {`,
-    `        $dt = $sv.GetValue(''); if ($null -ne $dt -and [string]$dt -ne '') { Set-ItemProperty -LiteralPath $hkcuVerb -Name '(Default)' -Value ([string]$dt) -ErrorAction SilentlyContinue }`,
-    `        $ic = $sv.GetValue('Icon'); if ($null -ne $ic -and [string]$ic -ne '') { Set-ItemProperty -LiteralPath $hkcuVerb -Name 'Icon' -Value ([string]$ic) -ErrorAction SilentlyContinue }`,
+    `    $hkcuVerbCheck = $hkcuRoot.OpenSubKey($verbSub)`,
+    `    $createdVerb = ($null -eq $hkcuVerbCheck)`,
+    `    if ($hkcuVerbCheck) { $hkcuVerbCheck.Dispose() }`,
+    `    $shadowedHklm = ($null -eq $hkcuCmdKey)`,
+    `    if ($shadowedHklm) {`,
+    `      $hkcuVerbWrite = $hkcuRoot.CreateSubKey($verbSub, $true)`,
+    `      if ($hkcuVerbWrite) {`,
+    `        try {`,
+    `          $hklmVerbKey = $hklmRoot.OpenSubKey($verbSub)`,
+    `          if ($hklmVerbKey) {`,
+    `            try {`,
+    `              $dt = $hklmVerbKey.GetValue(''); if ($null -ne $dt -and [string]$dt -ne '') { $hkcuVerbWrite.SetValue('', [string]$dt) }`,
+    `              $ic = $hklmVerbKey.GetValue('Icon'); if ($null -ne $ic -and [string]$ic -ne '') { $hkcuVerbWrite.SetValue('Icon', [string]$ic) }`,
+    `            } finally { $hklmVerbKey.Dispose() }`,
+    `          }`,
+    `          if ($createdVerb) { $hkcuVerbWrite.SetValue('ChuanbanThemeCreatedVerbKey', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }`,
+    `        } finally { $hkcuVerbWrite.Dispose() }`,
     `      }`,
-    `      if ($createdVerb) { Set-ItemProperty -LiteralPath $hkcuVerb -Name 'ChuanbanThemeCreatedVerbKey' -Value 1 -Type DWord -ErrorAction SilentlyContinue }`,
-    `      Set-ItemProperty -LiteralPath $hkcuCmd -Name 'ChuanbanThemeShadowedHklm' -Value 1 -Type DWord -ErrorAction SilentlyContinue`,
     `    }`,
-    `    Set-ItemProperty -LiteralPath $hkcuCmd -Name '(Default)' -Value $newCmd -ErrorAction Stop`,
-    `    $script:patched++`,
-    `  } catch {}`,
+    `    $hkcuCmdWrite = $hkcuRoot.CreateSubKey($cmdSub, $true)`,
+    `    if ($hkcuCmdWrite) {`,
+    `      try {`,
+    `        if ($shadowedHklm) { $hkcuCmdWrite.SetValue('ChuanbanThemeShadowedHklm', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }`,
+    `        $hkcuCmdWrite.SetValue('', $newCmd)`,
+    `        $script:patched++`,
+    `      } finally { $hkcuCmdWrite.Dispose() }`,
+    `    }`,
+    `  } catch {} finally {`,
+    `    if ($hkcuCmdKey) { $hkcuCmdKey.Dispose() }`,
+    `    if ($hklmCmdKey) { $hklmCmdKey.Dispose() }`,
+    `  }`,
     `}`,
     `foreach ($c in $shellContainers) {`,
     `  $vns = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)`,
-    `  foreach ($r in @($hkcuClasses, $hklmClasses)) { $cp = Join-Path $r $c; if (Test-Path -LiteralPath $cp) { Get-ChildItem -LiteralPath $cp -ErrorAction SilentlyContinue | ForEach-Object { [void]$vns.Add($_.PSChildName) } } }`,
-    `  foreach ($vn in $vns) { Heal-AgVerb (Join-Path $c $vn) }`,
+    `  foreach ($r in @($hkcuRoot, $hklmRoot)) {`,
+    `    $ck = $r.OpenSubKey("$classesPrefix\\$c")`,
+    `    if ($ck) { try { foreach ($sn in $ck.GetSubKeyNames()) { [void]$vns.Add($sn) } } finally { $ck.Dispose() } }`,
+    `  }`,
+    `  foreach ($vn in $vns) { Heal-AgVerb "$c\\$vn" }`,
     `}`,
     `foreach ($ar in @('Applications\\Antigravity.exe\\shell\\open', 'Applications\\Antigravity - Insiders.exe\\shell\\open', 'antigravity\\shell\\open', 'antigravity-insiders\\shell\\open')) { Heal-AgVerb $ar }`,
     `Write-Output "PATCHED=$patched"`
@@ -8790,10 +8973,22 @@ function ensureWin32CdpShortcutsIfUpdated(forceHeal = false) {
   const child = execFile(
     'powershell',
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psHeal],
-    { windowsHide: true, timeout: 15000 },
+    { windowsHide: true, timeout: 30000 },
     (err, stdout) => {
       isWin32LnkHealing = false;
-      if (err) return;
+      if (err) {
+        win32LnkHealConsecutiveFailures++;
+        const idx = Math.min(win32LnkHealConsecutiveFailures - 1, WIN32_LNK_HEAL_BACKOFF_MS.length - 1);
+        const backoffMs = WIN32_LNK_HEAL_BACKOFF_MS[idx];
+        win32LnkHealNextRetryAt = Date.now() + backoffMs;
+        const reason = err.killed ? 'timeout' : err.message || String(err);
+        logDaemonEvent(
+          `[Daemon] Win32 shortcut/registry self-heal failed (${reason}, attempt #${win32LnkHealConsecutiveFailures}); next retry in ${Math.round(backoffMs / 1000)}s.`
+        );
+        return;
+      }
+      win32LnkHealConsecutiveFailures = 0;
+      win32LnkHealNextRetryAt = 0;
       lastWin32ExeSigMem = currentSig;
       const m = String(stdout || '').match(/PATCHED=(\d+)/);
       const patchedCount = m ? parseInt(m[1], 10) || 0 : 0;

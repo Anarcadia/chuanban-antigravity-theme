@@ -4,7 +4,7 @@
  *
  * 支持子命令：
  *   node install.mjs install        [--channel auto|stable|insiders] [--preset native|morandi|absolutely|meadow|claude-desktop-purewhite|vintage-deep] [--dark-preset onyx|claude-warm|forest-night] [--sync-user] [--with-launcher] [--target-dir <dir>]
- *   node install.mjs upgrade        [--check] [--dry-run] [--version <vX.Y.Z>] [--mirror cloudflare-r2|github-release] [--force] [--target-dir <dir>] [--manifest-url <url>]
+ *   node install.mjs upgrade        [--check] [--channel auto|stable|insiders] [--dry-run] [--version <vX.Y.Z>] [--mirror cloudflare-r2|github-release] [--force] [--target-dir <dir>] [--manifest-url <url>]
  *   node install.mjs relaunch       [--channel auto|stable|insiders] [--force] [--target-dir <dir>]
  *   node install.mjs download-fonts [--dir <download-dir>] [--all] [--force] [--super-ttc]
  *   node install.mjs install-fonts  --auto-download [--dir <download-dir>] [--force] [--super-ttc] [--retire-super-ttc]
@@ -313,7 +313,7 @@ function buildManifest(baseDir = __dirname) {
       bytes: stat.size
     };
   }
-  const targetVersion = '6.2.2';
+  const targetVersion = '6.2.3';
   const daemonSrc = fs.readFileSync(path.join(coreDir, 'daemon.mjs'), 'utf8');
   const escapedTargetVer = targetVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!new RegExp(`-v${escapedTargetVer}(?:-en)?['"]`).test(daemonSrc)) {
@@ -584,6 +584,7 @@ function buildDistZip(baseDir = __dirname, { updateBundleOnly = false } = {}) {
     releasedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     minNodeVersion: manifest.minNodeVersion || '22.0.0',
     minAntigravityVersion: manifest.minAntigravityVersion || '2.34.0',
+    ...(manifest.minInsidersBuild ? { minInsidersBuild: manifest.minInsidersBuild } : {}),
     changelog: extractChangelogHighlights(baseDir, manifest.version),
     coreUpdateBundle: {
       filename: updateInfo.filename,
@@ -698,6 +699,13 @@ function buildWin32ShellRegistryPatchPs() {
     `$hkcuClasses = if ($env:AG_WIN32_SHELL_REG_HKCU) { $env:AG_WIN32_SHELL_REG_HKCU } else { 'HKCU:\\Software\\Classes' }`,
     `$hklmClasses = if ($env:AG_WIN32_SHELL_REG_HKLM) { $env:AG_WIN32_SHELL_REG_HKLM } else { 'HKLM:\\Software\\Classes' }`,
     `$shellContainers = @('Directory\\shell', 'Directory\\Background\\shell', '*\\shell', 'Drive\\shell')`,
+    `function Resolve-AgRegTarget([string]$rawPath) {`,
+    `  if ($rawPath -match '^HKCU:\\\\(.+)$') { return @{ Hive = [Microsoft.Win32.Registry]::CurrentUser; Sub = $matches[1].TrimEnd('\\'); Prefix = 'HKCU:\\' + $matches[1].TrimEnd('\\') } }`,
+    `  if ($rawPath -match '^HKLM:\\\\(.+)$') { return @{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Sub = $matches[1].TrimEnd('\\'); Prefix = 'HKLM:\\' + $matches[1].TrimEnd('\\') } }`,
+    `  return $null`,
+    `}`,
+    `$hkcuReg = Resolve-AgRegTarget $hkcuClasses`,
+    `$hklmReg = Resolve-AgRegTarget $hklmClasses`,
     `function Test-AgTargetLeaf([string]$cmdText) {`,
     `  if (-not $cmdText) { return $null }`,
     `  $m = [regex]::Match($cmdText.Trim(), '^(?:"([^"]+\\.exe)"|([^\\s"]+\\.exe))(?:\\s+(.*))?$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)`,
@@ -710,6 +718,55 @@ function buildWin32ShellRegistryPatchPs() {
     `  return @{ exe = $exe; tail = $tail; hasFlag = ($tail -match '(^|\\s)--remote-debugging-port(=|\\s|$)') }`,
     `}`,
     `function Patch-AgShellVerb([string]$relVerbPath) {`,
+    `  if ($hkcuReg -and $hklmReg) {`,
+    `    $verbSub = "$($hkcuReg.Sub)\\$relVerbPath"; $cmdSub = "$verbSub\\command"`,
+    `    $hklmVerbSub = "$($hklmReg.Sub)\\$relVerbPath"; $hklmCmdSub = "$hklmVerbSub\\command"`,
+    `    $hkcuCmd = "$($hkcuReg.Prefix)\\$relVerbPath\\command"`,
+    `    $hklmCmd = "$($hklmReg.Prefix)\\$relVerbPath\\command"`,
+    `    $hkcuCmdKey = $null; $hklmCmdKey = $null`,
+    `    try {`,
+    `      $hkcuCmdKey = $hkcuReg.Hive.OpenSubKey($cmdSub)`,
+    `      $srcKey = $null; $srcCmdPath = $null`,
+    `      if ($hkcuCmdKey) { $srcKey = $hkcuCmdKey; $srcCmdPath = $hkcuCmd } else { $hklmCmdKey = $hklmReg.Hive.OpenSubKey($hklmCmdSub); if ($hklmCmdKey) { $srcKey = $hklmCmdKey; $srcCmdPath = $hklmCmd } }`,
+    `      if (-not $srcKey) { return }`,
+    `      $rawCmd = [string]$srcKey.GetValue('')`,
+    `      $parsed = Test-AgTargetLeaf $rawCmd`,
+    `      if ($null -eq $parsed) { return }`,
+    `      if ($parsed.hasFlag) { $script:regAlready += $srcCmdPath; return }`,
+    `      $newCmd = if ($parsed.tail) { '"' + $parsed.exe + '" --remote-debugging-port=0 ' + $parsed.tail } else { '"' + $parsed.exe + '" --remote-debugging-port=0' }`,
+    `      $hkcuVerbCheck = $hkcuReg.Hive.OpenSubKey($verbSub)`,
+    `      $createdVerb = ($null -eq $hkcuVerbCheck)`,
+    `      if ($hkcuVerbCheck) { $hkcuVerbCheck.Dispose() }`,
+    `      $shadowedHklm = ($null -eq $hkcuCmdKey)`,
+    `      if ($shadowedHklm) {`,
+    `        $hkcuVerbWrite = $hkcuReg.Hive.CreateSubKey($verbSub, $true)`,
+    `        if ($hkcuVerbWrite) {`,
+    `          try {`,
+    `            $srcVerbKey = $hklmReg.Hive.OpenSubKey($hklmVerbSub)`,
+    `            if ($srcVerbKey) {`,
+    `              try {`,
+    `                $defVerbTitle = $srcVerbKey.GetValue(''); if ($null -ne $defVerbTitle -and [string]$defVerbTitle -ne '') { $hkcuVerbWrite.SetValue('', [string]$defVerbTitle) }`,
+    `                $iconVal = $srcVerbKey.GetValue('Icon'); if ($null -ne $iconVal -and [string]$iconVal -ne '') { $hkcuVerbWrite.SetValue('Icon', [string]$iconVal) }`,
+    `              } finally { $srcVerbKey.Dispose() }`,
+    `            }`,
+    `            if ($createdVerb) { $hkcuVerbWrite.SetValue('ChuanbanThemeCreatedVerbKey', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }`,
+    `          } finally { $hkcuVerbWrite.Dispose() }`,
+    `        }`,
+    `      }`,
+    `      $hkcuCmdWrite = $hkcuReg.Hive.CreateSubKey($cmdSub, $true)`,
+    `      if ($hkcuCmdWrite) {`,
+    `        try {`,
+    `          if ($shadowedHklm) { $hkcuCmdWrite.SetValue('ChuanbanThemeShadowedHklm', 1, [Microsoft.Win32.RegistryValueKind]::DWord) }`,
+    `          $hkcuCmdWrite.SetValue('', $newCmd)`,
+    `          $script:regPatched += $hkcuCmd`,
+    `        } finally { $hkcuCmdWrite.Dispose() }`,
+    `      }`,
+    `    } catch {} finally {`,
+    `      if ($hkcuCmdKey) { $hkcuCmdKey.Dispose() }`,
+    `      if ($hklmCmdKey) { $hklmCmdKey.Dispose() }`,
+    `    }`,
+    `    return`,
+    `  }`,
     `  $hkcuVerb = Join-Path $hkcuClasses $relVerbPath`,
     `  $hkcuCmd = Join-Path $hkcuVerb 'command'`,
     `  $hklmVerb = Join-Path $hklmClasses $relVerbPath`,
@@ -742,10 +799,17 @@ function buildWin32ShellRegistryPatchPs() {
     `}`,
     `foreach ($container in $shellContainers) {`,
     `  $verbNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)`,
-    `  foreach ($root in @($hkcuClasses, $hklmClasses)) {`,
-    `    $cPath = Join-Path $root $container`,
-    `    if (Test-Path -LiteralPath $cPath) {`,
-    `      Get-ChildItem -LiteralPath $cPath -ErrorAction SilentlyContinue | ForEach-Object { [void]$verbNames.Add($_.PSChildName) }`,
+    `  if ($hkcuReg -and $hklmReg) {`,
+    `    foreach ($rr in @($hkcuReg, $hklmReg)) {`,
+    `      $ck = $rr.Hive.OpenSubKey("$($rr.Sub)\\$container")`,
+    `      if ($ck) { try { foreach ($sn in $ck.GetSubKeyNames()) { [void]$verbNames.Add($sn) } } finally { $ck.Dispose() } }`,
+    `    }`,
+    `  } else {`,
+    `    foreach ($root in @($hkcuClasses, $hklmClasses)) {`,
+    `      $cPath = Join-Path $root $container`,
+    `      if (Test-Path -LiteralPath $cPath) {`,
+    `        Get-ChildItem -LiteralPath $cPath -ErrorAction SilentlyContinue | ForEach-Object { [void]$verbNames.Add($_.PSChildName) }`,
+    `      }`,
     `    }`,
     `  }`,
     `  foreach ($vn in $verbNames) { Patch-AgShellVerb (Join-Path $container $vn) }`,
@@ -760,7 +824,35 @@ function buildWin32ShellRegistryCleanPs() {
   return [
     `$hkcuClasses = if ($env:AG_WIN32_SHELL_REG_HKCU) { $env:AG_WIN32_SHELL_REG_HKCU } else { 'HKCU:\\Software\\Classes' }`,
     `$shellContainers = @('Directory\\shell', 'Directory\\Background\\shell', '*\\shell', 'Drive\\shell')`,
+    `function Resolve-AgRegTargetClean([string]$rawPath) {`,
+    `  if ($rawPath -match '^HKCU:\\\\(.+)$') { return @{ Hive = [Microsoft.Win32.Registry]::CurrentUser; Sub = $matches[1].TrimEnd('\\') } }`,
+    `  if ($rawPath -match '^HKLM:\\\\(.+)$') { return @{ Hive = [Microsoft.Win32.Registry]::LocalMachine; Sub = $matches[1].TrimEnd('\\') } }`,
+    `  return $null`,
+    `}`,
+    `$hkcuRegClean = Resolve-AgRegTargetClean $hkcuClasses`,
     `function Clean-AgShellVerb([string]$relVerbPath) {`,
+    `  if ($hkcuRegClean) {`,
+    `    $verbSub = "$($hkcuRegClean.Sub)\\$relVerbPath"; $cmdSub = "$verbSub\\command"`,
+    `    $cmdKey = $null`,
+    `    try {`,
+    `      $cmdKey = $hkcuRegClean.Hive.OpenSubKey($cmdSub, $true)`,
+    `      if (-not $cmdKey) { return }`,
+    `      $rawCmd = [string]$cmdKey.GetValue('')`,
+    `      if ($rawCmd -notmatch 'Antigravity( - Insiders)?\\.exe') { return }`,
+    `      $shadowed = ($cmdKey.GetValue('ChuanbanThemeShadowedHklm') -eq 1)`,
+    `      if ($shadowed) {`,
+    `        $createdByUs = $false`,
+    `        $verbKey = $hkcuRegClean.Hive.OpenSubKey($verbSub)`,
+    `        if ($verbKey) { try { $createdByUs = ($verbKey.GetValue('ChuanbanThemeCreatedVerbKey') -eq 1) } finally { $verbKey.Dispose() } }`,
+    `        $cmdKey.Dispose(); $cmdKey = $null`,
+    `        if ($createdByUs) { $hkcuRegClean.Hive.DeleteSubKeyTree($verbSub, $false) } else { $hkcuRegClean.Hive.DeleteSubKeyTree($cmdSub, $false) }`,
+    `        return`,
+    `      }`,
+    `      $cleaned = ([regex]::Replace($rawCmd, '(?i)(?<=\\s)--remote-debugging-port(=\\d+)?(?=\\s|$)', '') -replace '\\s{2,}', ' ').Trim()`,
+    `      if ($cleaned -ne $rawCmd.Trim()) { $cmdKey.SetValue('', $cleaned) }`,
+    `    } catch {} finally { if ($cmdKey) { $cmdKey.Dispose() } }`,
+    `    return`,
+    `  }`,
     `  $hkcuVerb = Join-Path $hkcuClasses $relVerbPath`,
     `  $hkcuCmd = Join-Path $hkcuVerb 'command'`,
     `  if (-not (Test-Path -LiteralPath $hkcuCmd)) { return }`,
@@ -783,9 +875,17 @@ function buildWin32ShellRegistryCleanPs() {
     `  } catch {}`,
     `}`,
     `foreach ($container in $shellContainers) {`,
-    `  $cPath = Join-Path $hkcuClasses $container`,
-    `  if (Test-Path -LiteralPath $cPath) {`,
-    `    Get-ChildItem -LiteralPath $cPath -ErrorAction SilentlyContinue | ForEach-Object { Clean-AgShellVerb (Join-Path $container $_.PSChildName) }`,
+    `  if ($hkcuRegClean) {`,
+    `    $ck = $hkcuRegClean.Hive.OpenSubKey("$($hkcuRegClean.Sub)\\$container")`,
+    `    if ($ck) {`,
+    `      $subs = @(); try { $subs = $ck.GetSubKeyNames() } finally { $ck.Dispose() }`,
+    `      foreach ($sn in $subs) { Clean-AgShellVerb "$container\\$sn" }`,
+    `    }`,
+    `  } else {`,
+    `    $cPath = Join-Path $hkcuClasses $container`,
+    `    if (Test-Path -LiteralPath $cPath) {`,
+    `      Get-ChildItem -LiteralPath $cPath -ErrorAction SilentlyContinue | ForEach-Object { Clean-AgShellVerb (Join-Path $container $_.PSChildName) }`,
+    `    }`,
     `  }`,
     `}`,
     `foreach ($appRel in @('Applications\\Antigravity.exe\\shell\\open', 'Applications\\Antigravity - Insiders.exe\\shell\\open', 'antigravity\\shell\\open', 'antigravity-insiders\\shell\\open')) {`,
@@ -799,25 +899,29 @@ function readHostVersionAndProcesses(channel = 'auto') {
   const allowStable = channel !== 'insiders';
   const allowInsiders = channel !== 'stable';
   let appVersion = null;
+  const channelVersions = { stable: null, insiders: null };
   let runningProcesses = [];
   let launcherInstalled = false;
 
   if (process.platform === 'darwin') {
-    const appCandidates =
-      channel === 'insiders'
-        ? ['/Applications/Antigravity - Insiders.app', path.join(home, 'Applications/Antigravity - Insiders.app')]
-        : ['/Applications/Antigravity.app', path.join(home, 'Applications/Antigravity.app'), '/Applications/Antigravity - Insiders.app'];
-    for (const appBundle of appCandidates) {
-      const infoPlist = path.join(appBundle, 'Contents', 'Info.plist');
-      if (!fs.existsSync(infoPlist)) continue;
-      try {
-        const xml = fs.readFileSync(infoPlist, 'utf8');
-        const m = xml.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
-        if (m && m[1]) {
-          appVersion = m[1].trim();
-          break;
-        }
-      } catch {}
+    const channelBundles = {
+      stable: ['/Applications/Antigravity.app', path.join(home, 'Applications/Antigravity.app')],
+      insiders: ['/Applications/Antigravity - Insiders.app', path.join(home, 'Applications/Antigravity - Insiders.app')]
+    };
+    for (const [ch, bundles] of Object.entries(channelBundles)) {
+      if ((ch === 'stable' && !allowStable) || (ch === 'insiders' && !allowInsiders)) continue;
+      for (const appBundle of bundles) {
+        const infoPlist = path.join(appBundle, 'Contents', 'Info.plist');
+        if (!fs.existsSync(infoPlist)) continue;
+        try {
+          const xml = fs.readFileSync(infoPlist, 'utf8');
+          const m = xml.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
+          if (m && m[1]) {
+            channelVersions[ch] = m[1].trim();
+            break;
+          }
+        } catch {}
+      }
     }
     const launcherApp =
       channel === 'insiders'
@@ -856,25 +960,26 @@ function readHostVersionAndProcesses(channel = 'auto') {
   } else if (process.platform === 'win32') {
     const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
-    const exeCandidates =
-      channel === 'insiders'
-        ? [
-            path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
-            path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-          ]
-        : [
-            path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
-            path.join(progFiles, 'Antigravity', 'Antigravity.exe'),
-            path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
-          ];
-    const existingExe = exeCandidates.find((p) => fs.existsSync(p)) || '';
+    const stableExe = allowStable
+      ? [
+          path.join(localAppData, 'Programs', 'Antigravity', 'Antigravity.exe'),
+          path.join(progFiles, 'Antigravity', 'Antigravity.exe')
+        ].find((p) => fs.existsSync(p)) || ''
+      : '';
+    const insidersExe = allowInsiders
+      ? [
+          path.join(localAppData, 'Programs', 'Antigravity - Insiders', 'Antigravity - Insiders.exe'),
+          path.join(progFiles, 'Antigravity - Insiders', 'Antigravity - Insiders.exe')
+        ].find((p) => fs.existsSync(p)) || ''
+      : '';
+    const existingExe = channel === 'insiders' ? insidersExe : stableExe || insidersExe;
     const psProbe = [
       `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
       `$ErrorActionPreference = 'SilentlyContinue'`,
       `$allowStable = $${allowStable ? 'true' : 'false'}`,
       `$allowInsiders = $${allowInsiders ? 'true' : 'false'}`,
-      `$ver = $null`,
-      existingExe ? `$ver = (Get-Item -LiteralPath '${existingExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '',
+      `$stableVer = ${stableExe ? `(Get-Item -LiteralPath '${stableExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
+      `$insidersVer = ${insidersExe ? `(Get-Item -LiteralPath '${insidersExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
       `$procs = @()`,
       `try { $procs = @(Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity - Insiders.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -notmatch '--type=|--crashpad|--utility-sub-type=|--import=|sidecar_sdk|--ms-enable-electron-run-as-node' } | ForEach-Object { @{ pid = [int]$_.ProcessId; name = [string]$_.Name; exe = [string]$_.ExecutablePath; cmd = [string]$_.CommandLine } }) } catch {}`,
       `if ($procs.Count -eq 0) { $byName = Get-Process -Name 'Antigravity','Antigravity - Insiders' -ErrorAction SilentlyContinue | Group-Object ProcessName; $procs = @(foreach ($g in $byName) { $p = ($g.Group | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1); if ($null -eq $p) { $p = $g.Group | Select-Object -First 1 }; if ($null -ne $p) { $exePath = ''; try { $exePath = [string]$p.Path } catch {}; @{ pid = [int]$p.Id; name = ([string]$p.ProcessName + '.exe'); exe = $exePath; cmd = '' } } }) }`,
@@ -882,7 +987,7 @@ function readHostVersionAndProcesses(channel = 'auto') {
       `$wsh = New-Object -ComObject WScript.Shell`,
       ...buildWin32LnkSpecsPs(),
       `foreach ($spec in $lnkSpecs) { $dk = ([string]$spec.dir).ToLowerInvariant(); if ($seenLnkDirs.ContainsKey($dk)) { continue }; $seenLnkDirs[$dk] = $true; $items = if ($spec.recurse) { Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -Recurse -Depth $spec.depth -ErrorAction SilentlyContinue } else { Get-ChildItem -LiteralPath $spec.dir -Filter '*.lnk' -File -ErrorAction SilentlyContinue }; foreach ($item in $items) { try { $s = $wsh.CreateShortcut($item.FullName); $leaf = [IO.Path]::GetFileName([string]$s.TargetPath); $matchTarget = (($leaf -ieq 'Antigravity.exe' -and $allowStable) -or ($leaf -ieq 'Antigravity - Insiders.exe' -and $allowInsiders)); if ($matchTarget -and ($s.Arguments -match '--remote-debugging-port')) { $lnkOk = $true } } catch {} } }`,
-      `@{ appVersion = $ver; launcherInstalled = $lnkOk; procs = $procs } | ConvertTo-Json -Compress -Depth 4`
+      `@{ stableVersion = $stableVer; insidersVersion = $insidersVer; launcherInstalled = $lnkOk; procs = $procs } | ConvertTo-Json -Compress -Depth 4`
     ]
       .filter(Boolean)
       .join('\n');
@@ -894,7 +999,12 @@ function readHostVersionAndProcesses(channel = 'auto') {
     if (r.status === 0 && r.stdout && r.stdout.trim()) {
       try {
         const info = JSON.parse(r.stdout.trim());
-        if (info.appVersion) appVersion = String(info.appVersion).trim();
+        if (typeof info.stableVersion === 'string' && info.stableVersion.trim()) {
+          channelVersions.stable = info.stableVersion.trim();
+        }
+        if (typeof info.insidersVersion === 'string' && info.insidersVersion.trim()) {
+          channelVersions.insiders = info.insidersVersion.trim();
+        }
         launcherInstalled = Boolean(info.launcherInstalled);
         const rawProcs = Array.isArray(info.procs) ? info.procs : info.procs ? [info.procs] : [];
         runningProcesses = rawProcs
@@ -914,18 +1024,21 @@ function readHostVersionAndProcesses(channel = 'auto') {
             (p) =>
               p.pid > 0 && ((p.channel === 'stable' && allowStable) || (p.channel === 'insiders' && allowInsiders))
           );
-        if (!appVersion && runningProcesses[0]?.exePath && fs.existsSync(runningProcesses[0].exePath)) {
+        const fallbackProc = runningProcesses.find((p) => !channelVersions[p.channel] && p.exePath && fs.existsSync(p.exePath));
+        if (fallbackProc) {
           const vRes = spawnSync(
             'powershell',
             [
               '-NoProfile',
               '-NonInteractive',
               '-Command',
-              `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-Item -LiteralPath '${runningProcesses[0].exePath.replace(/'/g, "''")}').VersionInfo.ProductVersion`
+              `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; (Get-Item -LiteralPath '${fallbackProc.exePath.replace(/'/g, "''")}').VersionInfo.ProductVersion`
             ],
             { windowsHide: true, encoding: 'utf8', timeout: 3000 }
           );
-          if (vRes.status === 0 && vRes.stdout.trim()) appVersion = vRes.stdout.trim();
+          if (vRes.status === 0 && vRes.stdout.trim()) {
+            channelVersions[fallbackProc.channel] = vRes.stdout.trim();
+          }
         }
       } catch {}
     }
@@ -933,22 +1046,21 @@ function readHostVersionAndProcesses(channel = 'auto') {
     const desktopOverride = path.join(home, '.local', 'share', 'applications', 'antigravity.desktop');
     launcherInstalled =
       fs.existsSync(desktopOverride) && fs.readFileSync(desktopOverride, 'utf8').includes('--remote-debugging-port');
-    const pkgCandidates = [];
-    if (allowStable) {
-      pkgCandidates.push('/usr/share/antigravity/resources/app/package.json', '/opt/Antigravity/resources/app/package.json');
-    }
-    if (allowInsiders) {
-      pkgCandidates.push(
+    const channelPkgs = {
+      stable: ['/usr/share/antigravity/resources/app/package.json', '/opt/Antigravity/resources/app/package.json'],
+      insiders: [
         '/usr/share/antigravity-insiders/resources/app/package.json',
         '/opt/Antigravity - Insiders/resources/app/package.json'
-      );
-    }
-    for (const pkgPath of pkgCandidates) {
-      if (fs.existsSync(pkgPath)) {
+      ]
+    };
+    for (const [ch, pkgCandidates] of Object.entries(channelPkgs)) {
+      if ((ch === 'stable' && !allowStable) || (ch === 'insiders' && !allowInsiders)) continue;
+      for (const pkgPath of pkgCandidates) {
+        if (!fs.existsSync(pkgPath)) continue;
         try {
           const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
           if (pkg.version) {
-            appVersion = String(pkg.version);
+            channelVersions[ch] = String(pkg.version).trim();
             break;
           }
         } catch {}
@@ -985,7 +1097,16 @@ function readHostVersionAndProcesses(channel = 'auto') {
     }
   }
 
-  return { appVersion, runningProcesses, launcherInstalled };
+  if (channel === 'insiders') {
+    appVersion = channelVersions.insiders;
+  } else if (channel === 'stable') {
+    appVersion = channelVersions.stable;
+  } else {
+    const runningCh = runningProcesses.find((p) => channelVersions[p.channel])?.channel;
+    appVersion = (runningCh ? channelVersions[runningCh] : null) || channelVersions.stable || channelVersions.insiders || null;
+  }
+
+  return { appVersion, channelVersions, runningProcesses, launcherInstalled };
 }
 
 async function detectEnvironment(channel = 'auto') {
@@ -1196,6 +1317,7 @@ async function detectEnvironment(channel = 'auto') {
     channel,
     appExists: chInfo.appExists || insidersInfo.appExists || hostRuntime.runningProcesses.length > 0,
     appVersion: hostRuntime.appVersion,
+    channelVersions: hostRuntime.channelVersions,
     cdpStatus,
     launcherInstalled: hostRuntime.launcherInstalled,
     runningProcesses: hostRuntime.runningProcesses,
@@ -1704,7 +1826,7 @@ function ensureCdpLaunchers(channel = 'auto', options = {}) {
     const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psPatch], {
       windowsHide: true,
       encoding: 'utf8',
-      timeout: 8000
+      timeout: 15000
     });
     try {
       const parsed = JSON.parse(String(r.stdout || '').trim() || '{}');
@@ -1815,7 +1937,7 @@ function removeCdpLaunchers() {
     spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psClean], {
       windowsHide: true,
       stdio: 'ignore',
-      timeout: 8000
+      timeout: 15000
     });
     return;
   }
@@ -2341,6 +2463,77 @@ function removeDirSafe(dirPath) {
 
 function resolveHostPluginsDir() {
   return path.join(os.homedir(), '.gemini', 'config', 'plugins');
+}
+
+function resolveHostConfigJsonPath() {
+  return path.join(os.homedir(), '.gemini', 'config', 'config.json');
+}
+
+/**
+ * Antigravity 2.38.0+ defaults `userSettings.contextUsageIndicatorEnabled` to off
+ * when unset (`undefined`). For users who have NOT explicitly disabled it (`false`),
+ * enable the native bottom-right context & quota ring once by default so the official
+ * indicator works out of the box without any custom polling.
+ */
+function ensureHostContextUsageIndicatorDefault({ deployToHostConfig = true, enabled = true, configPath = null } = {}) {
+  if (!deployToHostConfig) {
+    return { action: 'skipped-sandbox', path: null };
+  }
+  if (enabled === false) {
+    return { action: 'skipped-disabled-by-config', path: null };
+  }
+  const hostCfgPath = configPath || resolveHostConfigJsonPath();
+  if (!fs.existsSync(hostCfgPath)) {
+    return { action: 'skipped-missing-host-config', path: hostCfgPath };
+  }
+  let raw;
+  let origMode = null;
+  try {
+    origMode = fs.statSync(hostCfgPath).mode & 0o777;
+    raw = fs.readFileSync(hostCfgPath, 'utf8');
+  } catch (err) {
+    return { action: 'error-read', path: hostCfgPath, error: String(err?.message || err) };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  } catch {
+    return { action: 'skipped-invalid-json', path: hostCfgPath };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { action: 'skipped-invalid-json', path: hostCfgPath };
+  }
+  const currentVal = parsed.userSettings?.contextUsageIndicatorEnabled;
+  if (currentVal === true) {
+    return { action: 'already-enabled', path: hostCfgPath };
+  }
+  if (currentVal === false) {
+    // Strictly respect explicit user opt-out
+    return { action: 'preserved-user-disabled', path: hostCfgPath };
+  }
+  if (!parsed.userSettings || typeof parsed.userSettings !== 'object' || Array.isArray(parsed.userSettings)) {
+    parsed.userSettings = {};
+  }
+  parsed.userSettings.contextUsageIndicatorEnabled = true;
+  const tmpPath = `${hostCfgPath}.tmp-ag-${process.pid}-${Date.now()}`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(parsed, null, 2) + '\n', {
+      encoding: 'utf8',
+      ...(origMode ? { mode: origMode } : {})
+    });
+    atomicRenameWithWinRetrySync(tmpPath, hostCfgPath);
+    if (origMode && process.platform !== 'win32') {
+      try {
+        fs.chmodSync(hostCfgPath, origMode);
+      } catch {}
+    }
+    return { action: 'enabled-default', path: hostCfgPath };
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+    return { action: 'error-write', path: hostCfgPath, error: String(err?.message || err) };
+  }
 }
 
 function readPluginJsonSafe(pluginDir) {
@@ -3252,6 +3445,10 @@ async function runInstall() {
     deployToHostConfig: !isCustomSandboxTarget,
     enableTokenSidecar: currentCfg.modules?.tokenAnalytics !== false
   });
+  const contextUsageIndicatorStatus = ensureHostContextUsageIndicatorDefault({
+    deployToHostConfig: !isCustomSandboxTarget,
+    enabled: currentCfg.modules?.autoEnableContextUsageIndicator !== false
+  });
 
   const realDaemon = path.join(targetCore, 'daemon.mjs');
   let argvStatus = { skipped: true, reason: 'custom-target-dir' };
@@ -3396,6 +3593,7 @@ async function runInstall() {
         argvStatus,
         launcherStatus,
         officialPluginsStatus,
+        contextUsageIndicatorStatus,
         serviceInfo,
         autoRelaunch: autoRelaunchStatus,
         fonts: fontsReport,
@@ -4450,11 +4648,20 @@ function buildDoctorUpdateSection(targetDir, env = null) {
     typeof cache?.minAntigravityVersion === 'string' && cache.minAntigravityVersion.trim()
       ? cache.minAntigravityVersion.trim()
       : null;
+  const minInsidersBuild = normalizeInsidersBuildFloor(cache?.minInsidersBuild);
   const minNodeVersion =
     typeof cache?.minNodeVersion === 'string' && cache.minNodeVersion.trim() ? cache.minNodeVersion.trim() : null;
-  const hostAppVersion = env?.appVersion || cache?.hostAppVersion || null;
+  const hostEval = evaluateHostAppCompatibility({
+    channel: env?.channel || resolveEffectiveUpdateChannel(targetDir),
+    channelVersions: env?.channelVersions || null,
+    activeChannels: Array.isArray(env?.runningProcesses) ? env.runningProcesses.map((p) => p.channel) : [],
+    fallbackVersion: env?.appVersion || cache?.hostAppVersion || null,
+    minAntigravityVersion,
+    minInsidersBuild
+  });
+  const hostAppVersion = hostEval.version;
   const newer = Boolean(latest && current && isUpdateAvailableVersion(current, latest));
-  const hostCompatible = !minAntigravityVersion || !hostAppVersion || semverSatisfiesMin(hostAppVersion, minAntigravityVersion);
+  const hostCompatible = hostEval.compatible;
   const nodeCompatible = !minNodeVersion || semverSatisfiesMin(process.versions.node, minNodeVersion);
   const available = Boolean(newer && hostCompatible && nodeCompatible);
   const dismissed = Boolean(available && dismissedVersion && dismissedVersion === latest);
@@ -5044,6 +5251,86 @@ function semverSatisfiesMin(currentVer, minVer) {
   return compareSemverTuples(cur, min) >= 0;
 }
 
+const INSIDERS_TIMESTAMP_VER_RE = /^1\.0\.(20\d{12})(?:\.\d+)?(?:[-+].*)?$/;
+const DEFAULT_MIN_INSIDERS_BUILD = '20261101000000';
+
+function normalizeInsidersBuildFloor(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim();
+  return /^\d{14}$/.test(s) ? s : null;
+}
+
+function isHostAppVersionCompatible(hostVer, minVer, minInsidersBuild = null) {
+  if (!minVer || !hostVer) return true;
+  const raw = String(hostVer).trim();
+  if (!raw) return true;
+  const insidersMatch = raw.match(INSIDERS_TIMESTAMP_VER_RE);
+  if (insidersMatch) {
+    const floor = normalizeInsidersBuildFloor(minInsidersBuild) || DEFAULT_MIN_INSIDERS_BUILD;
+    return insidersMatch[1] >= floor;
+  }
+  return semverSatisfiesMin(raw, minVer);
+}
+
+function evaluateHostAppCompatibility({
+  channel = 'auto',
+  channelVersions = null,
+  activeChannels = [],
+  fallbackVersion = null,
+  minAntigravityVersion = null,
+  minInsidersBuild = null
+} = {}) {
+  const normChannel = channel === 'stable' || channel === 'insiders' ? channel : 'auto';
+  const versions = channelVersions && typeof channelVersions === 'object' ? channelVersions : {};
+  const checkSingle = (ch, ver) => ({
+    channel: ch,
+    version: ver || null,
+    compatible: isHostAppVersionCompatible(ver, minAntigravityVersion, minInsidersBuild)
+  });
+
+  if (normChannel === 'stable' || normChannel === 'insiders') {
+    const explicitVer = versions[normChannel] || null;
+    if (explicitVer) return checkSingle(normChannel, explicitVer);
+    const hasProbe = Object.prototype.hasOwnProperty.call(versions, normChannel);
+    return checkSingle(normChannel, hasProbe ? null : fallbackVersion);
+  }
+
+  const installed = ['stable', 'insiders'].filter((ch) => Boolean(versions[ch]));
+  if (installed.length === 0) {
+    return checkSingle('auto', fallbackVersion);
+  }
+  const activeSet = new Set(Array.isArray(activeChannels) ? activeChannels : []);
+  const running = installed.filter((ch) => activeSet.has(ch));
+  const targetChannels = running.length > 0 ? running : installed;
+  const checks = targetChannels.map((ch) => checkSingle(ch, versions[ch]));
+  return checks.find((c) => c.compatible) || checks[0];
+}
+
+function formatHostIncompatibleError(version, minAntigravityVersion, minInsidersBuild = null, targetVersion = null) {
+  const raw = String(version || '').trim();
+  const suffix = targetVersion ? ` for v${targetVersion}` : '';
+  if (INSIDERS_TIMESTAMP_VER_RE.test(raw)) {
+    const floor = normalizeInsidersBuildFloor(minInsidersBuild) || DEFAULT_MIN_INSIDERS_BUILD;
+    return `Antigravity Insiders build >= ${floor} required${suffix} (current: ${raw})`;
+  }
+  return `Antigravity >= ${minAntigravityVersion} required${suffix} (current: ${raw || 'unknown'})`;
+}
+
+function resolveEffectiveUpdateChannel(targetDir) {
+  const explicit = getArg('--channel', null);
+  if (explicit === 'stable' || explicit === 'insiders' || explicit === 'auto') return explicit;
+  try {
+    const cfgPath = path.join(targetDir, 'user', 'config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''));
+      if (cfg?.channel === 'stable' || cfg?.channel === 'insiders' || cfg?.channel === 'auto') {
+        return cfg.channel;
+      }
+    }
+  } catch {}
+  return 'auto';
+}
+
 function isUpgradeLockPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
   let exists = false;
@@ -5231,15 +5518,27 @@ async function runUpgrade() {
     typeof remoteManifest.minAntigravityVersion === 'string' && remoteManifest.minAntigravityVersion.trim()
       ? remoteManifest.minAntigravityVersion.trim()
       : null;
+  const requiredMinInsidersBuild = normalizeInsidersBuildFloor(remoteManifest.minInsidersBuild);
   const requiredMinNodeVersion =
     typeof remoteManifest.minNodeVersion === 'string' && remoteManifest.minNodeVersion.trim()
       ? remoteManifest.minNodeVersion.trim()
       : '22.0.0';
 
-  const hostEnv = requiredMinAgVersion || !checkOnly ? await detectEnvironment('auto') : null;
-  const hostAppVersion = hostEnv?.appVersion || null;
-  const hostVersionCompatible =
-    !requiredMinAgVersion || !hostAppVersion || semverSatisfiesMin(hostAppVersion, requiredMinAgVersion);
+  const effectiveChannel = resolveEffectiveUpdateChannel(targetDir);
+  const hostEnv = requiredMinAgVersion || !checkOnly ? await detectEnvironment(effectiveChannel) : null;
+  const activeHostChannels = Array.isArray(hostEnv?.runningProcesses)
+    ? hostEnv.runningProcesses.map((p) => p.channel)
+    : [];
+  const hostEval = evaluateHostAppCompatibility({
+    channel: effectiveChannel,
+    channelVersions: hostEnv?.channelVersions || null,
+    activeChannels: activeHostChannels,
+    fallbackVersion: hostEnv?.appVersion || null,
+    minAntigravityVersion: requiredMinAgVersion,
+    minInsidersBuild: requiredMinInsidersBuild
+  });
+  const hostAppVersion = hostEval.version;
+  const hostVersionCompatible = hostEval.compatible;
   const nodeVersionCompatible = semverSatisfiesMin(process.versions.node, requiredMinNodeVersion);
   const incompatibleHost = Boolean(semverNewer && !hostVersionCompatible);
   const incompatibleNode = Boolean(semverNewer && !nodeVersionCompatible);
@@ -5257,6 +5556,7 @@ async function runUpgrade() {
     latestVersion: toVersion,
     updateAvailable,
     minAntigravityVersion: requiredMinAgVersion,
+    ...(requiredMinInsidersBuild ? { minInsidersBuild: requiredMinInsidersBuild } : {}),
     minNodeVersion: requiredMinNodeVersion,
     hostAppVersion,
     incompatibleHost,
@@ -5275,6 +5575,7 @@ async function runUpgrade() {
           ok: true,
           checkOnly: true,
           targetDir,
+          channel: effectiveChannel,
           currentVersion: fromVersion,
           latestVersion: toVersion,
           updateAvailable,
@@ -5282,6 +5583,7 @@ async function runUpgrade() {
           incompatibleNode,
           hostAppVersion,
           minAntigravityVersion: requiredMinAgVersion,
+          ...(requiredMinInsidersBuild ? { minInsidersBuild: requiredMinInsidersBuild } : {}),
           minNodeVersion: requiredMinNodeVersion,
           upgraded: false,
           source: remote.source,
@@ -5305,7 +5607,8 @@ async function runUpgrade() {
           latestVersion: toVersion,
           hostAppVersion,
           minAntigravityVersion: requiredMinAgVersion,
-          error: `Antigravity >= ${requiredMinAgVersion} required for v${toVersion} (current: ${hostAppVersion})`
+          ...(requiredMinInsidersBuild ? { minInsidersBuild: requiredMinInsidersBuild } : {}),
+          error: formatHostIncompatibleError(hostAppVersion, requiredMinAgVersion, requiredMinInsidersBuild, toVersion)
         },
         null,
         2
@@ -5658,16 +5961,32 @@ async function runUpgrade() {
       typeof stagedManifest.minAntigravityVersion === 'string' && stagedManifest.minAntigravityVersion.trim()
         ? stagedManifest.minAntigravityVersion.trim()
         : requiredMinAgVersion;
-    if (stagedMinAgVersion && hostAppVersion && !semverSatisfiesMin(hostAppVersion, stagedMinAgVersion) && !force) {
+    const stagedMinInsidersBuild =
+      normalizeInsidersBuildFloor(stagedManifest.minInsidersBuild) || requiredMinInsidersBuild;
+    const stagedHostEval = evaluateHostAppCompatibility({
+      channel: effectiveChannel,
+      channelVersions: hostEnv?.channelVersions || null,
+      activeChannels: activeHostChannels,
+      fallbackVersion: hostAppVersion,
+      minAntigravityVersion: stagedMinAgVersion,
+      minInsidersBuild: stagedMinInsidersBuild
+    });
+    if (!stagedHostEval.compatible && !force) {
       cleanupStaging();
       console.error(
         JSON.stringify(
           {
             ok: false,
             step: 'antigravity_version',
-            hostAppVersion,
+            hostAppVersion: stagedHostEval.version,
             minAntigravityVersion: stagedMinAgVersion,
-            error: `Antigravity >= ${stagedMinAgVersion} required for v${toVersion} (current: ${hostAppVersion})`
+            ...(stagedMinInsidersBuild ? { minInsidersBuild: stagedMinInsidersBuild } : {}),
+            error: formatHostIncompatibleError(
+              stagedHostEval.version,
+              stagedMinAgVersion,
+              stagedMinInsidersBuild,
+              toVersion
+            )
           },
           null,
           2
@@ -5821,6 +6140,7 @@ async function runUpgrade() {
       latestVersion: toVersion,
       updateAvailable: false,
       minAntigravityVersion: stagedMinAgVersion || null,
+      ...(stagedMinInsidersBuild ? { minInsidersBuild: stagedMinInsidersBuild } : {}),
       minNodeVersion: stagedManifest.minNodeVersion || requiredMinNodeVersion || null,
       hostAppVersion,
       incompatibleHost: false,
@@ -7020,7 +7340,7 @@ switch (subcommand) {
   default:
     console.log(`Usage:
   node install.mjs install          [--font-mode anthropic|native] [--channel auto|stable|insiders] [--preset native|morandi|absolutely|meadow|claude-desktop-purewhite|vintage-deep] [--dark-preset onyx|claude-warm|forest-night] [--sync-user] [--with-launcher]
-  node install.mjs upgrade          [--check] [--version <vX.Y.Z>] [--mirror cloudflare-r2|github-release] [--force]
+  node install.mjs upgrade          [--check] [--channel auto|stable|insiders] [--version <vX.Y.Z>] [--mirror cloudflare-r2|github-release] [--force]
   node install.mjs relaunch         [--channel auto|stable|insiders] [--force]
   node install.mjs download-fonts   [--dir <download-dir>] [--all] [--force] [--super-ttc]
   node install.mjs install-fonts    --auto-download [--dir <download-dir>] [--force] [--super-ttc] [--retire-super-ttc]
