@@ -83,9 +83,10 @@ node install.mjs verify
 ## Hot-Reload Customization (`2.5s`)
 
 All personal settings live in `~/.gemini/antigravity/theme-patch/user/` (`%USERPROFILE%\.gemini\antigravity\theme-patch\user\` on Windows) and are never overwritten on upgrade:
-- `user/config.json` — switch `preset`, `darkPreset`, `fontMode` (`"anthropic"` | `"native"`), `--ag-chat-font-size`, or toggle individual `modules` (`metrics`, `tokenAnalytics`, `contextMenu`, `composerWaxSeal`).
+- `user/config.json` — switch `preset`, `darkPreset`, `fontMode` (`"anthropic"` | `"native"`), `--ag-chat-font-size`, or toggle individual `modules` (`metrics`, `tokenAnalytics`, `contextMenu`, `composerWaxSeal`, `autoEnableContextUsageIndicator`).
 - `user/custom.css` — custom CSS overrides.
 - `user/custom.js` — sandboxed JS hooks (tag custom UI roots with `data-ag-plugin-ui="1"` for zero-overhead observer bypass).
+- **macOS Insiders Upgrade Note**: Stable checks semver (`2.34.0+`) while macOS Insiders checks `minInsidersBuild` (`20261101000000+`). If you are upgrading from `v6.2.2` or earlier on a macOS Insiders-only setup, run a one-time `node install.mjs install` from the latest package or `git pull` so future hot upgrades use per-channel Insiders checks.
 
 ---
 

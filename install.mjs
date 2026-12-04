@@ -324,6 +324,7 @@ function buildManifest(baseDir = __dirname) {
     version: targetVersion,
     minNodeVersion: '22.0.0',
     minAntigravityVersion: '2.34.0',
+    minInsidersBuild: DEFAULT_MIN_INSIDERS_BUILD,
     fullMetricsNodeVersion: '22.13.0',
     bundledPlugins: BUNDLED_OFFICIAL_PLUGINS,
     distribution: {
@@ -2327,6 +2328,7 @@ async function runDoctor() {
       ...(sourceSync && !sourceSync.sameDirectory ? { sourceSync } : {})
     },
     officialPlugins: inspectBundledOfficialPlugins(targetDir),
+    contextUsageIndicator: inspectHostContextUsageIndicatorState(targetDir),
     keepAliveTask: inspectWindowsKeepAliveTask(targetDir),
     update: buildDoctorUpdateSection(targetDir, env),
     liveWindow: live
@@ -2469,23 +2471,64 @@ function resolveHostConfigJsonPath() {
   return path.join(os.homedir(), '.gemini', 'config', 'config.json');
 }
 
+function resolveRealPathSafe(filePath) {
+  try {
+    return fs.realpathSync(filePath);
+  } catch {
+    return filePath;
+  }
+}
+
+function hostConfigMarkerPath(targetDir) {
+  return targetDir ? path.join(targetDir, '.cache', 'host-config-changes.json') : null;
+}
+
+function inspectHostContextUsageIndicatorState(targetDir = null) {
+  const hostCfgPath = resolveHostConfigJsonPath();
+  const markerFile = hostConfigMarkerPath(targetDir);
+  let enabledByPatch = false;
+  if (markerFile && fs.existsSync(markerFile)) {
+    try {
+      const m = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
+      enabledByPatch = Boolean(m?.contextUsageIndicatorEnabledByPatch);
+    } catch {}
+  }
+  if (!fs.existsSync(hostCfgPath)) {
+    return { path: hostCfgPath, exists: false, value: null, enabledByPatch };
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(hostCfgPath, 'utf8').replace(/^\uFEFF/, ''));
+    const val = parsed?.userSettings?.contextUsageIndicatorEnabled;
+    return {
+      path: hostCfgPath,
+      exists: true,
+      value: typeof val === 'boolean' ? val : null,
+      enabledByPatch
+    };
+  } catch {
+    return { path: hostCfgPath, exists: true, value: 'invalid-json', enabledByPatch };
+  }
+}
+
 /**
  * Antigravity 2.38.0+ defaults `userSettings.contextUsageIndicatorEnabled` to off
  * when unset (`undefined`). For users who have NOT explicitly disabled it (`false`),
  * enable the native bottom-right context & quota ring once by default so the official
  * indicator works out of the box without any custom polling.
  */
-function ensureHostContextUsageIndicatorDefault({ deployToHostConfig = true, enabled = true, configPath = null } = {}) {
+function ensureHostContextUsageIndicatorDefault({ deployToHostConfig = true, enabled = true, configPath = null, targetDir = null } = {}) {
   if (!deployToHostConfig) {
     return { action: 'skipped-sandbox', path: null };
   }
   if (enabled === false) {
     return { action: 'skipped-disabled-by-config', path: null };
   }
-  const hostCfgPath = configPath || resolveHostConfigJsonPath();
-  if (!fs.existsSync(hostCfgPath)) {
-    return { action: 'skipped-missing-host-config', path: hostCfgPath };
+  const rawHostCfgPath = configPath || resolveHostConfigJsonPath();
+  if (!fs.existsSync(rawHostCfgPath)) {
+    return { action: 'skipped-missing-host-config', path: rawHostCfgPath };
   }
+  // Resolve symlinks so atomic rename updates the real file instead of replacing a dotfiles symlink
+  const hostCfgPath = resolveRealPathSafe(rawHostCfgPath);
   let raw;
   let origMode = null;
   try {
@@ -2527,12 +2570,79 @@ function ensureHostContextUsageIndicatorDefault({ deployToHostConfig = true, ena
         fs.chmodSync(hostCfgPath, origMode);
       } catch {}
     }
+    const markerFile = hostConfigMarkerPath(targetDir);
+    if (markerFile) {
+      try {
+        fs.mkdirSync(path.dirname(markerFile), { recursive: true });
+        fs.writeFileSync(
+          markerFile,
+          JSON.stringify(
+            {
+              contextUsageIndicatorEnabledByPatch: true,
+              hostConfigPath: hostCfgPath,
+              appliedAt: new Date().toISOString()
+            },
+            null,
+            2
+          ) + '\n',
+          'utf8'
+        );
+      } catch {}
+    }
     return { action: 'enabled-default', path: hostCfgPath };
   } catch (err) {
     try {
       if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
     } catch {}
     return { action: 'error-write', path: hostCfgPath, error: String(err?.message || err) };
+  }
+}
+
+function rollbackHostContextUsageIndicatorDefault(targetDir, { configPath = null } = {}) {
+  const markerFile = hostConfigMarkerPath(targetDir);
+  if (!markerFile || !fs.existsSync(markerFile)) {
+    return { action: 'skipped-no-marker' };
+  }
+  let marker;
+  try {
+    marker = JSON.parse(fs.readFileSync(markerFile, 'utf8'));
+  } catch {
+    return { action: 'skipped-invalid-marker' };
+  }
+  if (!marker?.contextUsageIndicatorEnabledByPatch) {
+    return { action: 'skipped-not-owned' };
+  }
+  const rawHostCfgPath = configPath || marker.hostConfigPath || resolveHostConfigJsonPath();
+  if (!fs.existsSync(rawHostCfgPath)) {
+    return { action: 'skipped-missing-host-config' };
+  }
+  const hostCfgPath = resolveRealPathSafe(rawHostCfgPath);
+  try {
+    const origMode = fs.statSync(hostCfgPath).mode & 0o777;
+    const raw = fs.readFileSync(hostCfgPath, 'utf8');
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { action: 'skipped-invalid-json' };
+    }
+    // Only roll back if the key is still `true` (never touch explicit user `false`)
+    if (parsed.userSettings?.contextUsageIndicatorEnabled !== true) {
+      return { action: 'skipped-user-changed' };
+    }
+    delete parsed.userSettings.contextUsageIndicatorEnabled;
+    const tmpPath = `${hostCfgPath}.tmp-ag-rb-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tmpPath, JSON.stringify(parsed, null, 2) + '\n', {
+      encoding: 'utf8',
+      ...(origMode ? { mode: origMode } : {})
+    });
+    atomicRenameWithWinRetrySync(tmpPath, hostCfgPath);
+    if (origMode && process.platform !== 'win32') {
+      try {
+        fs.chmodSync(hostCfgPath, origMode);
+      } catch {}
+    }
+    return { action: 'rolled-back-default', path: hostCfgPath };
+  } catch (err) {
+    return { action: 'error-rollback', error: String(err?.message || err) };
   }
 }
 
@@ -3447,7 +3557,8 @@ async function runInstall() {
   });
   const contextUsageIndicatorStatus = ensureHostContextUsageIndicatorDefault({
     deployToHostConfig: !isCustomSandboxTarget,
-    enabled: currentCfg.modules?.autoEnableContextUsageIndicator !== false
+    enabled: currentCfg.modules?.autoEnableContextUsageIndicator !== false,
+    targetDir
   });
 
   const realDaemon = path.join(targetCore, 'daemon.mjs');
@@ -5260,7 +5371,7 @@ function normalizeInsidersBuildFloor(raw) {
   return /^\d{14}$/.test(s) ? s : null;
 }
 
-function isHostAppVersionCompatible(hostVer, minVer, minInsidersBuild = null) {
+function isHostAppVersionCompatible(hostVer, minVer, minInsidersBuild = null, channel = null) {
   if (!minVer || !hostVer) return true;
   const raw = String(hostVer).trim();
   if (!raw) return true;
@@ -5268,6 +5379,10 @@ function isHostAppVersionCompatible(hostVer, minVer, minInsidersBuild = null) {
   if (insidersMatch) {
     const floor = normalizeInsidersBuildFloor(minInsidersBuild) || DEFAULT_MIN_INSIDERS_BUILD;
     return insidersMatch[1] >= floor;
+  }
+  // Fail-open for unrecognized non-semver Insiders version schemes instead of comparing against Stable semver floor
+  if (channel === 'insiders' && !/^(?:[2-9]|\d{2,})\.\d+/.test(raw)) {
+    return true;
   }
   return semverSatisfiesMin(raw, minVer);
 }
@@ -5285,7 +5400,7 @@ function evaluateHostAppCompatibility({
   const checkSingle = (ch, ver) => ({
     channel: ch,
     version: ver || null,
-    compatible: isHostAppVersionCompatible(ver, minAntigravityVersion, minInsidersBuild)
+    compatible: isHostAppVersionCompatible(ver, minAntigravityVersion, minInsidersBuild, ch)
   });
 
   if (normChannel === 'stable' || normChannel === 'insiders') {
@@ -5303,7 +5418,8 @@ function evaluateHostAppCompatibility({
   const running = installed.filter((ch) => activeSet.has(ch));
   const targetChannels = running.length > 0 ? running : installed;
   const checks = targetChannels.map((ch) => checkSingle(ch, versions[ch]));
-  return checks.find((c) => c.compatible) || checks[0];
+  // Shared core/ must be safe for all targeted channels (all running channels, or all installed channels when idle)
+  return checks.find((c) => !c.compatible) || checks[0];
 }
 
 function formatHostIncompatibleError(version, minAntigravityVersion, minInsidersBuild = null, targetVersion = null) {
@@ -7265,6 +7381,7 @@ async function runUninstall() {
   stopRunningDaemonProcesses();
   removeCdpLaunchers();
   removeBundledOfficialPlugins();
+  rollbackHostContextUsageIndicatorDefault(targetDir);
   try {
     const cacheDir = path.join(targetDir, '.cache');
     if (fs.existsSync(cacheDir)) fs.rmSync(cacheDir, { recursive: true, force: true });

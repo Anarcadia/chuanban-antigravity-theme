@@ -26,7 +26,7 @@
                 <h1 id="brand-title" class="brand-title">Token Analytics</h1>
                 <span id="pricing-badge" class="pill-badge hidden"></span>
               </div>
-              <p id="brand-sub" class="brand-sub" title="Read-only scan of local ~/.gemini/antigravity (Stable) &amp; antigravity-insiders (Insiders) App conversation stores plus antigravity-cli (CLI) conversations/*.db and conversation_summaries.db with zero external network requests">No active official API queries — passively computed offline from local databases to minimize account risk</p>
+              <p id="brand-sub" class="brand-sub" title="Read-only scan of local ~/.gemini/antigravity (Stable) &amp; antigravity-insiders (Insiders) App conversation stores plus antigravity-cli (CLI) conversations/*.db and conversation_summaries.db; offline by default, runs official agy usage --json only when you click Live Quota">Offline local database analytics by default; live quota only queries official CLI on manual click (zero polling)</p>
             </div>
           </div>
           <div class="topbar-actions">
@@ -39,7 +39,7 @@
               aria-expanded="false"
             >
               <span class="quota-pill-dot" aria-hidden="true"></span>
-              <span id="quota-toggle-label">实时配额</span>
+              <span id="quota-toggle-label">Live Quota</span>
             </button>
             <button
               id="refresh-btn"
