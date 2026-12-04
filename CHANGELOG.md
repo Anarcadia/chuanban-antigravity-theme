@@ -1,5 +1,14 @@
 # Changelog
 
+## [v6.3.1] - 2026-12-04 — Unified Bottom-Bar Metrics & Official Quota Bridge + Gemini 4 Published API Rates
+
+-   **Unified Bottom-Bar Metrics Capsule & Official Quota Popover Bridge (`core/daemon.mjs`, `core/runtime.js`, `core/theme.css`)**:
+    -   **Hover Telemetry Breakdown + Click Native Quota Popover**: Redesigned the composer footer capsule into a compact context ring + prompt-cache pill (plus `tok/s` / `Out` in full mode and a `Cmp` badge after `step_type=23` auto-compaction). Hovering shows a 3-segment context window breakdown bar (`Instructions & tools` / `Conversation` / `Free`, aligned to API-reported usage via `gen_metadata` breakdown) alongside cache, throughput, latency, and thinking split. Clicking the pill aligns the invisible zero-footprint native `[data-testid="context-usage-indicator"]` anchor to the pill center and opens Antigravity's native Context & Live Model Quota popover directly above the pill (with `pointerdown` state lock for bounce-free toggle close, automatic hover-tooltip suppression while the native dialog is open, and automatic fallback to tooltip pinning + `Escape` dismiss when the native indicator is absent).
+    -   **Per-Box Takeover for Zero Remote-SSH / Blank-Chat Blind Spots**: Scoped footer layout overrides and native-ring anchoring to `box[data-ag-pill-visible="1"]` so Remote SSH workspaces, empty new chats, or disabled metrics states preserve Antigravity's native footer and official context ring untouched.
+    -   **Tighter Footer Wrapping & Alignment**: Added `measureNaturalRightWidth()` (skipping the anchored native button), ordered permissions left / pill center / actions right, and tightened wrap hysteresis (`108px / 124px`) for narrow split panes.
+-   **Updated Gemini 4 Official API Rates (`plugins/chuanban-token-analytics/`, inspired by PR #67 by `@37chengshan`)**:
+    -   Updated `resolveModelPricing` to Google's published 2026-12-01 standard rates: `Gemini 4 Carbon / Argon` (`$4.00 / $0.20 / $20.00`), `Gemini 4 Neon` (`$3.00 / $0.15 / $15.00`), and `Gemini 4 Hydrogen` (`$1.50 / $0.075 / $7.50`), with accurate `Orchestrator (<Model>)` matching and preserved `tokenPricing` override precedence; clarified the first KPI cost pill label as `API Estimate` while keeping the clean 4-card uniform layout.
+
 ## [v6.3.0] - 2026-12-04 — Antigravity `2.38.0` Alignment, Windows PDF/Registry Fixes & Token Analytics Upgrades
 
 -   **Full Antigravity `2.38.0` Alignment (`core/theme.css`, `core/runtime.js`, `install.mjs`)**:
