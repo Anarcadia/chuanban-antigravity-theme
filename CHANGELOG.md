@@ -1,5 +1,16 @@
 # Changelog
 
+## [v6.3.4] - 2026-12-05 — Token Analytics Consecutive Theme Sync (PR #71), Win32 Custom-Drive Discovery (Issue #70) & Amark Theme-State Bridge
+
+-   **Fixed Token Analytics Consecutive Theme-Switch Failures & `oklch()` Luminance Bug (Merged & hardened PR #71 by `@37chengshan` · `core/runtime.js`, `plugins/chuanban-token-analytics/`)**:
+    -   Switched host Sidecar theme relay to the private `{ type: 'ag-sidecar-theme', payload: { cssVariables, themeType, theme }, chuanbanSync: true }` envelope (initial push + rAF + 80ms settle + iframe `load` replay), preventing official Sidecar SDK `/preload.js` (which accesses `event.data.payload.cssVariables` without optional chaining on `theme-change`) from throwing uncaught `TypeError`s and keeping third-party Sidecars untouched.
+    -   Updated `token_analytics/app.js` to consume both `ag-sidecar-theme` and official `theme-change` (`msg.payload ?? msg`), guard `event.source === window.parent`, align all 16 host CSS variables (including `--font-family`), and accurately parse luminance across `#hex`, `rgb()`, `color()`, `oklch()`, `oklab()`, `lab()/lch()`, and Canvas fallback; added `[data-theme="dark"]` surface fallback tokens and `!important` body guards in `styles.css`.
+-   **Fixed Windows Non-Default Drive / Portable `relaunch` (`executable_not_found`) & Related Self-Healing Gaps (Fixes Issue #70 by `@chenzhong11` · `install.mjs`, `core/daemon.mjs`)**:
+    -   Added 7-tier Windows executable discovery (`--app-exe` / `ANTIGRAVITY_EXE` / `ANTIGRAVITY_INSIDERS_EXE` / `user/config.json` > running process > validated `.cache/win32-host-exe.json` with `schema: 1` > default install paths incl. `%ProgramFiles(x86)%` and Insiders `%ProgramFiles%` > pure-fs `PATH` scan > pure-Node `.lnk` UTF-16LE/latin1 heuristic > existing `psProbe` `.lnk TargetPath` & PowerShell native `Get-ItemProperty` over `App Paths` / `Uninstall\*`, zero `reg.exe` or `[Microsoft.Win32.Registry]`), with zero-PowerShell fast resolution inside `core/daemon.mjs` while keeping both files zero-local-import for rollback safety.
+    -   Fixed cross-channel running-process backfill (Stable vs Insiders isolation), moved the `executable_not_found` guard **before** stopping running Antigravity processes so `relaunch` never kills a live window when the binary cannot be found, wired custom-drive executables into daemon host-version probing and M1 shortcut self-healing signatures, and enhanced `doctor` to diagnose security-policy-blocked `schtasks.exe` keep-alive failures.
+-   **Zero-Coupling Amark Live Theme-State Bridge (`core/daemon.mjs`)**:
+    -   Upgraded `_theme_bridge_caps.json` to `version: 3` (`themeSync: true`) and atomically maintains `focus/_host_theme_state.json` (cleaned up on daemon exit; zero I/O when Amark is not installed) so Amark `v0.5.6+` can sync live host light/dark mode and skin presets across side panes and full-page views.
+
 ## [v6.3.3] - 2026-12-04 — Antigravity `2.38.0` Shimmer Track Sync, Distraction-Free Green Metrics, Meadow Popover Palette & Win32 Sidecar Fallback
 
 -   **Fixed Antigravity `2.38.0+` Background-Tab Shimmer Title Wobble (Merged PR #69 by `@ghang` · `core/theme.css`)**:
