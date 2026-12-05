@@ -1,5 +1,22 @@
 # Changelog
 
+## [v6.3.5] - 2026-12-05 — Win32 Native Sidecar Bypass (#73), Slash Menu Adaptive Wrap (#74), Quota Card Click-to-Query, Legacy Titlebar Pill Removal (#72), Auto User-Layer Cleanup & Optional Amark Onboarding
+
+-   **Windows Non-ASCII Home Directory Native Sidecar Bypass (Fixes Issue #73 by `@dreamchaserszc` · `install.mjs`)**:
+    -   When deploying `chuanban-token-analytics` to the host plugin directory on Windows (`process.platform === 'win32'`), automatically patches the deployed host copy of `sidecars/token_analytics/sidecar.json` from `"command": "node"` to `"node.exe"` when `PATH` resolves to a `node:sqlite`-capable `Node >= 22.13.0` (or falls back to the pinned `process.execPath` `.exe` in `nvm`/`fnm`/portable setups). This bypasses Antigravity `2.38.0`'s broken LF+UTF-8 `agy-node.cmd` wrapper so the native Token Analytics sidebar works directly on non-ASCII Windows profiles and survives every hot-upgrade; repo & macOS/Linux stay untouched (`"node"`).
+-   **Adaptive Two-Line Slash Command Menu Wrapping (Merged & hardened PR #74 by `@shixiaogaoya` · `core/runtime.js`, `core/theme.css`)**:
+    -   Detects `/` vs `@` typeahead trigger via React Fiber and applies `data-ag-slash-wrap` exclusively to `/` command menus so descriptions stay inline when space permits and cleanly wrap to up to two lines in narrow panes without affecting `@` mention menus, hardened with disconnect guards, menu-focus stability, and element-mutation filtering.
+-   **Removed Legacy Titlebar Quota Pill & Idle Polling (Fixes Issue #72 by `@kyazan` · `core/runtime.js`, `core/theme.css`)**:
+    -   Removed leftover `renderTitlebarPill()`, `findTitlebarMountContainer()`, `getIndependentPillLabel()`, and `#ag-titlebar-quota-pill` CSS rules so switching to Claude / GPT / Argon conversations no longer injects a colored pill beside the breadcrumb title (while keeping hot-upgrade cleanup for any stale `#ag-titlebar-quota-pill` element).
+    -   Eliminated unnecessary `1.5s` `readActiveModelName()` and retired turn-finished DOM polling inside `pollRuntimeSignals()`, resolving the active pool live when the detail popover opens; also fixed a missing `document.removeEventListener('mousedown', handleDocumentPointerDown, true)` in `teardownQuotaBar()`.
+-   **Unified Bottom-Left Quota Card to Click-to-Query + `260ms` Hover Intent (`core/runtime.js`, `core/theme.css`)**:
+    -   Clicking anywhere on the bottom-left quota card (Bar, Ring, or Compact style, or `Enter`/`Space`) now directly triggers manual quota refresh (`fetchQuota(true, { manual: true })`) instead of opening a settings modal or details menu.
+    -   Added a `260ms` hover-intent delay before opening the multi-pool detail popover (canceled immediately on click so quick clicks never flash a menu), auto-migrated legacy `click: "settings"` / `"popover"` values in `localStorage`/`cookie` to `"refresh"` (preserving `style` & `reset5h`), and removed the redundant `Quota Click` segmented row from Settings → Appearance.
+-   **Safe Automatic Cleanup of Pre-`v6.3.2` Experimental User-Layer Quota Blocks (`install.mjs`)**:
+    -   Added `migrateLegacyChuanbanQuotaUserBlocks()` during `install` / `upgrade`: when exact legacy Chuanban experimental markers (`__CHUANBAN_GHANG_MANUAL_QUOTA_START__` / `__CHUANBAN_GHANG_MANUAL_QUOTA_CSS_START__` / `__CHUANBAN_PRISM_TACTILE_OVERRIDE_START__`) are present in `user/custom.{js,css}`, backs up the originals to `backups/<timestamp>-legacy-quota-user/` and strips only those marked blocks (including stacked duplicates) while preserving 100% of custom user code and third-party scripts.
+-   **Optional Standalone Amark Onboarding in Skill Guide (`SKILL.md`)**:
+    -   Added Step 4 (Optional) for first-time theme setup to optionally guide users to install standalone **Amark** from its independent release mirrors (`latest.json` dual-mirror + SHA-256 verification, zero code bundled in this repo) along with a concise overview and in-menu update instructions (`⚙ Settings → Version & One-Click Update`).
+
 ## [v6.3.4] - 2026-12-05 — Token Analytics Consecutive Theme Sync (PR #71), Win32 Custom-Drive Discovery (Issue #70) & Amark Theme-State Bridge
 
 -   **Fixed Token Analytics Consecutive Theme-Switch Failures & `oklch()` Luminance Bug (Merged & hardened PR #71 by `@37chengshan` · `core/runtime.js`, `plugins/chuanban-token-analytics/`)**:
