@@ -1,5 +1,17 @@
 # Changelog
 
+## [v6.3.6] - 2026-12-06 — Official `agy` CLI Quota Migration (#75), Master Quota Toggle, Appearance Group Frame & Compact Margin Fix (#77)
+
+-   **Migrated Bottom-Left Quota Card to Official First-Party `agy usage --json` CLI (Resolves Issue #75 by `@codeOct` · `core/daemon.mjs`, `core/runtime.js`, `README.md`)**:
+    -   Completely removed all React Fiber reflection and internal private API calls (`findFrontendServices`, `cloudCodeService.retrieveUserQuotaSummary`, `authService`) from the sidebar quota card, bringing the entire patch into 100% alignment with `README.md` compliance guarantees.
+    -   Added an on-demand `__agQueryOfficialQuota` daemon binding that executes the official `agy usage --json` binary via `execFile` on explicit click (`15s` cooldown) or intentional `260ms` hover in sync with the prism sheen (`30s` hover cooldown, in-flight deduplication, cross-platform + Win32 custom-drive `agy` binary discovery, multi-window broadcast, and graceful guidance if `agy` CLI is not installed), plus a style-agnostic `#ag-quota-cd-toast` pill showing remaining cooldown seconds on repeated clicks.
+-   **Added Master `Sidebar Quota Card` Toggle in Settings → Appearance (`core/daemon.mjs`, `core/runtime.js`, `core/theme.css`)**:
+    -   Persisted atomically to `user/config.json` (`modules.quotaBar`) via `__agSetQuotaBarEnabled` with multi-window sync; toggling off unloads the card, popover, timers, and sub-options in `0ms` (zero runtime load on next launch), while toggling on restores everything instantly via an idempotent lazy booter.
+-   **Reordered Appearance Settings with Subtle Green Plugin Group Frame (`core/runtime.js`, `core/theme.css`)**:
+    -   Kept official React rows untouched in the DOM while visually placing Theme Mode (1) → Plugin Custom Settings Box (2, subtly framed with a theme-adapted pine-green hairline border) → Official Native Rows (3) via CSS `flex-direction: column` + `order`.
+-   **Fixed Compact Quota Card Bottom Margin Overlap with Settings Button (Fixes Issue #77 by `@jint233` · `core/theme.css`)**:
+    -   Restored `margin: 2px 0 4px 0 !important;` on `#ag-sidebar-quota-wrap[data-style-mode="compact"]:not([data-compact="1"])` so compact mode maintains the same `5px` clearance above the Settings button as Bar/Ring modes.
+
 ## [v6.3.5] - 2026-12-05 — Win32 Native Sidecar Bypass (#73), Slash Menu Adaptive Wrap (#74), Quota Card Click-to-Query, Legacy Titlebar Pill Removal (#72), Auto User-Layer Cleanup & Optional Amark Onboarding
 
 -   **Windows Non-ASCII Home Directory Native Sidecar Bypass (Fixes Issue #73 by `@dreamchaserszc` · `install.mjs`)**:
