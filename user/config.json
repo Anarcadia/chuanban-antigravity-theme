@@ -9,6 +9,7 @@
   "contextLimit": 256000,
   "modules": {
     "metrics": true,
+    "metricsOfficialBtn": true,
     "quotaBar": false,
     "tokenAnalytics": true,
     "perfShield": true,

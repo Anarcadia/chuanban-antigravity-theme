@@ -1,9 +1,9 @@
 ---
 name: chuanban-antigravity-theme
-description: Warm-paper editorial theme, Claude-inspired typography, compact context menus, live context metrics capsule, and zero-CDP native Sidecar SQLite Token Analytics for Google Antigravity 2.0 (v6.3.7 Global English Lightweight Edition · aligned with Antigravity 2.38.0+ / 2.37.0+ / 2.36.0+ / 2.34.0+ and Insiders 1.0.20261101+ on macOS, Windows, and Linux). 8 SSoT presets with dual-mode bridge/yield variable injection, default-enabled native context & quota indicator, zero static color tables, zero `.asar` tampering, zero npm dependencies, <1 MB font download (or 0 MB pure native mode), and 2.5s hot-reload user layer. Trigger when the user asks to install, upgrade, customize, or troubleshoot the Chuanban Antigravity Theme.
+description: Warm-paper editorial theme, Claude-inspired typography, compact context menus, recessed-well canvas shading, native context quota ring toggle, live context metrics capsule, and zero-CDP native Sidecar SQLite Token Analytics for Google Antigravity 2.0 (v6.3.8 Global English Lightweight Edition · aligned with Antigravity 2.38.0+ / 2.37.0+ / 2.36.0+ / 2.34.0+ and Insiders 1.0.20261101+ on macOS, Windows, and Linux). 8 SSoT presets with dual-mode bridge/yield variable injection, default-enabled native context & quota indicator, zero static color tables, zero `.asar` tampering, zero npm dependencies, <1 MB font download (or 0 MB pure native mode), and 2.5s hot-reload user layer. Trigger when the user asks to install, upgrade, customize, or troubleshoot the Chuanban Antigravity Theme.
 ---
 
-# Chuanban Antigravity Theme (v6.3.7 · Global Lightweight Edition — AI Agent Deployment Contract)
+# Chuanban Antigravity Theme (v6.3.8 · Global Lightweight Edition — AI Agent Deployment Contract)
 
 ## 0. Mandatory AI Agent Onboarding & Adaptive Language Protocol
 

@@ -313,7 +313,7 @@ function buildManifest(baseDir = __dirname) {
       bytes: stat.size
     };
   }
-  const targetVersion = '6.3.7';
+  const targetVersion = '6.3.8';
   const daemonSrc = fs.readFileSync(path.join(coreDir, 'daemon.mjs'), 'utf8');
   const escapedTargetVer = targetVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!new RegExp(`-v${escapedTargetVer}(?:-en)?['"]`).test(daemonSrc)) {
@@ -2357,12 +2357,19 @@ function inspectWindowsTaskXmlTriggers(rawXml) {
   const isTriggerEnabled = (block) => !/<Enabled>\s*false\s*<\/Enabled>/i.test(block);
   const hasIntervalRepetition = (block) =>
     /<Repetition\b[^>]*>[\s\S]*?<Interval>\s*[^<\s]+\s*<\/Interval>[\s\S]*?<\/Repetition>/i.test(block);
+  const allTriggerBlocks =
+    xml.match(
+      /<(?:Time|Calendar|Logon|Boot|Event|Idle|Registration|SessionStateChange)Trigger\b[^>]*>[\s\S]*?<\/(?:Time|Calendar|Logon|Boot|Event|Idle|Registration|SessionStateChange)Trigger>/gi
+    ) || [];
+  const triggerCount = allTriggerBlocks.length;
+  const enabledTriggerCount = allTriggerBlocks.filter(isTriggerEnabled).length;
+  const noTriggers = triggerCount === 0;
   const timedBlocks = xml.match(/<(?:TimeTrigger|CalendarTrigger)\b[^>]*>[\s\S]*?<\/(?:TimeTrigger|CalendarTrigger)>/gi) || [];
   const hasTimedRepetition = timedBlocks.some((block) => isTriggerEnabled(block) && hasIntervalRepetition(block));
   const logonBlocks = xml.match(/<LogonTrigger\b[^>]*>[\s\S]*?<\/LogonTrigger>/gi) || [];
   const logonHasRepetition = logonBlocks.some((block) => isTriggerEnabled(block) && hasIntervalRepetition(block));
   const legacyLogonOnlyRepetition = logonHasRepetition && !hasTimedRepetition;
-  return { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition };
+  return { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition, triggerCount, enabledTriggerCount, noTriggers };
 }
 
 function inspectWindowsKeepAliveTask(targetDir) {
@@ -2377,41 +2384,69 @@ function inspectWindowsKeepAliveTask(targetDir) {
       "    lastRunTime=$(if($i.LastRunTime -and $i.LastRunTime.Year -gt 2000){$i.LastRunTime.ToString('o')}else{$null});",
       "    lastTaskResult=$i.LastTaskResult",
       "  } | ConvertTo-Json -Compress",
-      "} catch { '{\"registered\":false}' }"
+      "} catch {",
+      "  [pscustomobject]@{ registered=$false; cimError=$_.Exception.Message } | ConvertTo-Json -Compress",
+      "}"
     ].join(' ');
     const infoRes = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
       encoding: 'utf8',
       windowsHide: true,
       timeout: 8000
     });
-    if (infoRes.status !== 0) {
-      return {
-        registered: null,
-        error: String(infoRes.stderr || infoRes.stdout || `powershell exit ${infoRes.status}`).trim()
-      };
+    let info = { registered: false, nextRunTime: null, lastRunTime: null, lastTaskResult: null, cimError: null };
+    if (infoRes.status === 0) {
+      try {
+        info = JSON.parse(String(infoRes.stdout || '').trim()) || info;
+      } catch {}
+    } else {
+      info.cimError = String(infoRes.error?.message || infoRes.stderr || infoRes.stdout || `powershell exit ${infoRes.status}`).trim();
     }
-    const info = JSON.parse(String(infoRes.stdout || '').trim());
-    if (!info.registered) {
-      return {
-        registered: false,
-        taskEnabled: false,
-        nextRunTime: null,
-        lastRunTime: null,
-        lastTaskResult: null,
-        hasTimedRepetition: false,
-        legacyLogonOnlyRepetition: false,
-        policyBlockedLikely: true,
-        warning:
-          'Scheduled task AntigravityThemeDaemon not found (if security/group policy blocks schtasks.exe, the daemon will not stay resident and cold-start cdpAutoRelaunch self-healing will not trigger; use Startup VBS fallback or run `node install.mjs relaunch` manually).'
-      };
-    }
+    const cimExtra = info.cimError ? { cimError: info.cimError } : {};
 
+    // Always verify via zero-WMI schtasks /Query /XML so transient CIM/WMI failures (e.g. 0x800700a4) never misreport an active task as missing/policy-blocked.
     const queryRes = spawnSync('schtasks', ['/Query', '/TN', 'AntigravityThemeDaemon', '/XML'], {
       encoding: 'utf8',
       windowsHide: true,
       timeout: 4000
     });
     if (queryRes.status !== 0) {
+      const queryErrText = String(queryRes.error?.message || queryRes.stderr || queryRes.stdout || '').trim();
+      const isSpawnOrTimeoutErr = Boolean(queryRes.error) || queryRes.status === null;
+      const isAccessDenied = /access is denied|拒绝访问|アクセスが拒否/i.test(queryErrText);
+      const queryExtra = queryErrText ? { queryError: queryErrText.slice(0, 240) } : {};
+      if (!info.registered && (isSpawnOrTimeoutErr || isAccessDenied)) {
+        return {
+          registered: null,
+          taskEnabled: null,
+          nextRunTime: null,
+          lastRunTime: null,
+          lastTaskResult: null,
+          hasTimedRepetition: null,
+          legacyLogonOnlyRepetition: null,
+          policyBlockedLikely: isAccessDenied,
+          ...cimExtra,
+          ...queryExtra,
+          warning: isAccessDenied
+            ? 'Access denied while querying scheduled task AntigravityThemeDaemon (it may be registered under SYSTEM/elevated privileges or restricted by policy); verify Startup VBS fallback or inspect Task Scheduler with elevated privileges.'
+            : `Scheduled task AntigravityThemeDaemon query timed out or failed (${queryErrText || 'status=null'}); registration state could not be confirmed.`
+        };
+      }
+      if (!info.registered) {
+        return {
+          registered: false,
+          taskEnabled: false,
+          nextRunTime: null,
+          lastRunTime: null,
+          lastTaskResult: null,
+          hasTimedRepetition: false,
+          legacyLogonOnlyRepetition: false,
+          policyBlockedLikely: true,
+          ...cimExtra,
+          ...queryExtra,
+          warning:
+            'Scheduled task AntigravityThemeDaemon not found (if security/group policy blocks schtasks.exe, the daemon will not stay resident and cold-start cdpAutoRelaunch self-healing will not trigger; use Startup VBS fallback or run `node install.mjs relaunch` manually).'
+        };
+      }
       return {
         registered: true,
         taskEnabled: null,
@@ -2420,18 +2455,25 @@ function inspectWindowsKeepAliveTask(targetDir) {
         lastTaskResult: info.lastTaskResult ?? null,
         hasTimedRepetition: null,
         legacyLogonOnlyRepetition: null,
-        policyBlockedLikely: true,
+        policyBlockedLikely: !isSpawnOrTimeoutErr || isAccessDenied,
+        ...cimExtra,
+        ...queryExtra,
         warning: `Failed to read AntigravityThemeDaemon scheduled task XML (exit ${queryRes.status}; if security policy blocks schtasks.exe/reg.exe, daemon keep-alive & cold-start cdpAutoRelaunch self-healing may be inactive—verify Startup VBS or run relaunch manually).`
       };
     }
 
-    const { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition } = inspectWindowsTaskXmlTriggers(queryRes.stdout);
+    const { taskEnabled, hasTimedRepetition, legacyLogonOnlyRepetition, triggerCount, enabledTriggerCount, noTriggers } =
+      inspectWindowsTaskXmlTriggers(queryRes.stdout);
 
     const installScriptPath = path.join(targetDir || resolveDefaultTargetDir(), 'install.mjs');
     const warning = !taskEnabled
       ? `Scheduled task AntigravityThemeDaemon is currently disabled; enable it or re-run node "${installScriptPath}" install.`
+      : noTriggers
+      ? `Scheduled task AntigravityThemeDaemon has no triggers configured and will not fire automatically; re-run node "${installScriptPath}" install.`
       : !hasTimedRepetition
-      ? `1-minute keep-alive is bound only to LogonTrigger; re-run node "${installScriptPath}" install to upgrade to TimeTrigger.`
+      ? legacyLogonOnlyRepetition
+        ? `1-minute keep-alive is bound only to LogonTrigger; re-run node "${installScriptPath}" install to upgrade to TimeTrigger.`
+        : `Scheduled task AntigravityThemeDaemon has no enabled repeating TimeTrigger (${enabledTriggerCount}/${triggerCount} triggers enabled); re-run node "${installScriptPath}" install.`
       : null;
 
     return {
@@ -2442,6 +2484,10 @@ function inspectWindowsKeepAliveTask(targetDir) {
       lastTaskResult: info.lastTaskResult ?? null,
       hasTimedRepetition,
       legacyLogonOnlyRepetition,
+      noTriggers,
+      triggerCount,
+      ...(info.registered ? {} : { cimFallbackUsed: true }),
+      ...cimExtra,
       warning
     };
   } catch (err) {
