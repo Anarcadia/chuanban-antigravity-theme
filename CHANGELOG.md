@@ -1,5 +1,18 @@
 # Changelog
 
+## [v6.3.7] - 2026-12-06 — Native Monochrome Plugin Icons Toggle (#76), Default Clean State, Settings Nav Cleanup, Context Bar & Telemetry Pill Tactile Polish
+
+-   **Added `Plugin Icons [ Color | Native ]` Toggle, Defaulting to Native Monochrome Line Icons (Resolves Issue #76 · `core/daemon.mjs`, `core/runtime.js`, `core/theme.css`)**:
+    -   Added a 2-segment **`Plugin Icons`** toggle inside the Settings → Appearance green plugin group box covering both **Token Analytics** (`1.85px` Lucide bar-chart icon) and **Amark** (`1.85px` `A.` line icon) in the sidebar and tabs.
+    -   Defaults to **`Native` (`tokenIconStyle: "monochrome"`)** using `html[data-ag-token-icon="monochrome"]` + CSS `mask-image` + `background-color: currentColor` for instant `0ms` switching across all 8 presets and native light/dark modes, atomically persisted to `user/config.json` via `__agSetTokenIconStyle` with multi-window broadcast.
+-   **Defaulted Bottom-Left Sidebar Quota Card to Off (`core/daemon.mjs`, `core/runtime.js`, `user/config.json`)**:
+    -   Fresh installs and configs without an explicit `modules.quotaBar` override now default to `false` (zero DOM / zero timers / zero runtime load), while remaining one click away in Settings → Appearance; users who already explicitly enabled it keep their saved preference.
+-   **Removed Legacy Settings Sidebar `Token Analytics ↗` Shortcut (`core/runtime.js`)**:
+    -   Removed `ensureSettingsTokenSidecarNavBtn()` and its `450ms` Settings nav timer, automatically cleaning up any stale `#ag-token-analytics-nav-btn` while keeping the main sidebar native Token Analytics entry intact.
+-   **Kept Context Breakdown Bar Consistently Green & Added Subtle Button Feedback on Live Telemetry Pill (`core/daemon.mjs`, `core/theme.css`)**:
+    -   Removed yellow/red overrides from the `Conversation` bar segment (`.ag-tt-ctx-seg-conv`) so it always matches the green legend swatch while high-usage warning/critical colors remain strictly on the top-right header readout.
+    -   Replaced hover text-color shifting on `.ag-live-metrics-pill` with a restrained translucent border, whisper-light background tint, and soft shadow on hover plus a subtle pressed button state on `:active` and while the official context popover is open (`aria-expanded="true"`).
+
 ## [v6.3.6] - 2026-12-06 — Official `agy` CLI Quota Migration (#75), Master Quota Toggle, Appearance Group Frame & Compact Margin Fix (#77)
 
 -   **Migrated Bottom-Left Quota Card to Official First-Party `agy usage --json` CLI (Resolves Issue #75 by `@codeOct` · `core/daemon.mjs`, `core/runtime.js`, `README.md`)**:
