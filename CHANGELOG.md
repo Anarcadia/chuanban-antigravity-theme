@@ -1,5 +1,15 @@
 # Changelog
 
+## [v6.3.9] - 2026-12-07 — macOS LaunchAgent LWCR Auto-Rebootstrap (PR #79) & Windows Native-Mode CJK Font Fallback Fix
+
+-   **Fixed macOS LaunchAgent LWCR cdhash Mismatch (`78: EX_CONFIG`) After In-Place Node Upgrades (Integrated & Hardened PR #79 by `@jaredwang` · `install.mjs`)**:
+    -   When Homebrew or another package manager upgrades `node` behind a stable symlink (such as `/opt/homebrew/bin/node`), the LaunchAgent plist remains unchanged while macOS `launchd` enforces a stale cached LWCR cdhash, causing `launchctl kickstart -k` to stay stuck in `job state = spawn failed` / `78: EX_CONFIG` / `needs LWCR update`.
+    -   Added `parseDarwinLaunchctlPrint()`, `queryDarwinLaunchAgentState()`, `resolveDarwinLaunchAgentTarget()`, and `ensureDarwinLaunchAgentRunning()`: keeps fast-path `kickstart -k` when healthy and waits past the previous PID's exit; on `spawnFailed` / `78: EX_CONFIG` / `needs LWCR update` or failure to spawn a new PID, automatically self-heals via `launchctl bootout` → `bootstrap` (avoiding redundant re-kill when `RunAtLoad` starts cleanly, and falling back to `kickstart -k` only if still idle), while ignoring stale historical `last exit code = 78` when the service is actively running (`job state = running`, `pid > 0`).
+    -   Removed the misleading `.loaded` fallback in `registerSystemService()` so `runningNow` truthfully reflects a live PID and reports `serviceWarning` / `spawnFailed` / `lastExitCode`; reused the self-healer in `runRollback()`, and added a `launchAgent` diagnostic section to `node install.mjs doctor` on macOS.
+-   **Fixed Windows Native Preset & Pure Native Font Mode CJK Fallback to `NSimSun` (`core/theme.css`)**:
+    -   Under the `Native` preset (`html[data-ag-preset="native"]`), explicitly set `'Google Sans Code', 'Cascadia Mono', Consolas, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif` on retained core widgets (`.ag-live-metrics-pill`, `.ag-live-metrics-text`, `#ag-live-metrics-tooltip`, `.ag-tt-warn-cmd`, `.ag-patch-ver-badge`, `.ag-patch-update-cmd-box`, and lazy context-menu `.ag-ctx-card .ag-ctx-header`) so Latin/digits keep official `Google Sans Code` while CJK glyphs resolve cleanly to `Microsoft YaHei UI` on Windows / `PingFang SC` on macOS instead of jagged `NSimSun` (verified live on Windows 11 via CDP `CSS.getPlatformFontsForNode`).
+    -   Reordered `--editor-font-family` for Windows and `html[data-ag-font-mode="native"]` so explicit monospace and system CJK fonts precede generic `ui-monospace, monospace`.
+
 ## [v6.3.8] - 2026-12-06 — Recessed Well Canvas Shading, Native Context Quota Ring Toggle, Full Windows 11 Audit Fixes & Cross-Platform Hardening
 
 -   **Added Recessed Well Bevel Shading for Main Canvas & Side Panel (`core/theme.css`)**:
