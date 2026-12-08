@@ -1,5 +1,21 @@
 # Changelog
 
+## [v6.3.10] - 2026-12-08 — Antigravity 2.39+/Insiders P0 Sidebar Quota Mount Fix, Quota Card Fade Toggle (#80), Legacy `ghang` Conflict Closure (#81) & Win11 Audit Fixes (`F-W6310-1 ~ F-W6310-2`)
+
+-   **[P0] Fixed Sidebar Quota Card Mounting Inside Horizontal Settings-Button Row Wrapper on Antigravity `2.39+` / Insiders (`core/runtime.js`)**:
+    -   Detected the new horizontal `div.flex.items-center.min-w-0` wrapper introduced around the bottom-left settings button (including Windows `showWslLabel` builds) and mounted `#ag-sidebar-quota-wrap` into the outer vertical `flex-col` container directly above the row wrapper, with automatic hot-upgrade & React re-wrap self-healing.
+-   **Synced Antigravity `2.39+` / Insiders Selectors & Protection Guards (`core/runtime.js`, `core/daemon.mjs`)**:
+    -   Updated the New Tab button selector and added `sidebar-agent-row-summary`, `conversation-hover-card-machine-name`, `mobile-deployment-name`, and `breadcrumb-collapsible-label` to `excludeI18n`.
+-   **Added Independent `Card Fade` Toggle for the Sidebar Quota Card (Issue #80 by `@GuyunLuke` · `core/theme.css`, `core/runtime.js`)**:
+    -   Added **`Card Fade`** under Settings → Appearance (default: on) to independently toggle the quiet monochrome resting fade on the bottom-left quota card. Turning it off restores the original crisp text and semantic bar/ring colors at rest while keeping the hover lift, 22° diagonal prism sweep, tactile press feedback, and hovered state completely intact; persists via `localStorage` + backward-compatible 5-field `ag_qb_prefs` cookie with cross-window sync.
+-   **Three-Layer Closure for Legacy `ghang` User-Hook Conflicts (Issue #81 by `@GuyunLuke` · `install.mjs`, `core/daemon.mjs`, `core/runtime.js`)**:
+    -   Extended `migrateLegacyChuanbanQuotaUserBlocks()` in `install.mjs` to back up and strip legacy `/* __AG_PLUGIN_QUOTA_BAR_START__ */` ～ `/* __AG_PLUGIN_QUOTA_BAR_END__ */` blocks from `user/custom.{js,css}`.
+    -   Added in-memory legacy quota block filtering in `core/daemon.mjs` (`rebuildBundleIfNeeded`) with deduplicated `console.warn` + `logDaemonEvent` logging (`F-W6310-1`: fixed crash from calling undefined `log()` when legacy blocks exist) so hot-upgraded installs stay conflict-free even before re-running `install.mjs`.
+    -   Isolated internal quota-bar teardown behind closure + explicit `{ takeoverProtocol: 'chuanban-quota-v2' }` handshake so legacy parameterless `window.__ag_teardown_quota_bar_fn()` calls are safely ignored.
+-   **Fixed Sidebar Quota Card Hover Specular Ridge & Tactile Press CSS Specificity (`F-W6310-2` · `core/theme.css`)**:
+    -   Scoped `#ag-sidebar-quota-btn:hover::before`, `:hover::after`, `[aria-expanded="true"]::after`, `:active` / `[data-pressed="1"]`, and `:active::after` under `#ag-sidebar-quota-wrap` so higher-specificity base rules no longer suppress the hover top edge ridge or tactile press feedback on `bar` and `ring` styles.
+-   **Updated `README.md` Extensions & Credits**: Moved legacy `ghang-antigravity-local-ui` out of optional add-ons into Credits and positioned **Amark** first with clear scope & skip/uninstall guidance.
+
 ## [v6.3.9] - 2026-12-07 — macOS LaunchAgent LWCR Auto-Rebootstrap (PR #79) & Windows Native-Mode CJK Font Fallback Fix
 
 -   **Fixed macOS LaunchAgent LWCR cdhash Mismatch (`78: EX_CONFIG`) After In-Place Node Upgrades (Integrated & Hardened PR #79 by `@jaredwang` · `install.mjs`)**:

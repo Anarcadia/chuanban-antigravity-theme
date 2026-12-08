@@ -1,4 +1,4 @@
-# Chuanban Antigravity Theme (`v6.3.9` · Global Lightweight Edition)
+# Chuanban Antigravity Theme (`v6.3.10` · Global Lightweight Edition)
 
 > **Language Editions**: **English Lightweight Edition (Current)** · [简体中文完整汉化版 (`chuanban-antigravity-theme-patch`)](https://github.com/Anarcadia/chuanban-antigravity-theme-patch)
 
@@ -90,21 +90,23 @@ All personal settings live in `~/.gemini/antigravity/theme-patch/user/` (`%USERP
 
 ---
 
-## Community Add-ons (`user/` Layer · Optional)
+## Companion & Community Extensions
 
-Independent community extensions that install cleanly into `user/custom.{js,css}` via idempotent marker blocks (preserved across theme upgrades, zero `core/` or `.asar` changes, and natively adapted to all 5 Chuanban presets + English UI):
-
-1. **Always-On Quota Bar & Pool Capsules** — [`ghang/ghang-antigravity-local-ui`](https://github.com/ghang/ghang-antigravity-local-ui) (by [@ghang](https://github.com/ghang))
-   - Displays live Gemini weekly / 5h quota progress bars or compact rings above Settings in the left sidebar, plus auto-appearing top-bar capsules for independent quota pools (`Claude`, `GPT`, `Argon`) and detailed hover breakdowns.
-   - **Install / Uninstall**: Clone the repo and run `node install.mjs install --json` (or `node install.mjs uninstall --json`).
-2. **Sidebar "Recent (15)" Time-Grouped View & Collapsed Project Badges** — [`wysxxx/antigravity-sidebar-enhance`](https://github.com/wysxxx/antigravity-sidebar-enhance) (by [@wysxxx](https://github.com/wysxxx))
+1. **Amark — Built-in AI Collaborative Markdown Editor** — [`Anarcadia/Amark-antigravity-editor`](https://github.com/Anarcadia/Amark-antigravity-editor) *(Recommended during initial onboarding)*
+   - **Why `SKILL.md` recommends it by default**: Fills Antigravity's gap for a native in-app document editor (open via **`+` → Amark** in the right auxiliary pane or by clicking any `.md` link in chat). Supports highlighting sentences to ask directly or branch a new chat, one-click translation, one-click Unicode / Markdown / Obsidian formatting optimization, deep CJK typography polish, and live day/night + multi-skin sync with this theme. Maintained independently with zero code bundling and in-panel 1-click updates.
+   - **When to skip or uninstall**: If you do not need an in-app editor (preferring external tools like Obsidian, VS Code, or Typora) or want to keep memory usage and background processes as light as possible, simply skip it during onboarding — or disable/remove `~/.gemini/config/plugins/amark/` anytime without affecting the theme patch.
+2. **Sidebar "Recent (15)" Time-Grouped View & Collapsed Project Badges** — [`wysxxx/antigravity-sidebar-enhance`](https://github.com/wysxxx/antigravity-sidebar-enhance) (by [@wysxxx](https://github.com/wysxxx)) *(Optional `user/` add-on)*
    - Adds a zero-height bell toggle in the Projects header to switch in-place to a single-line **Active / Today / Yesterday / Earlier** Recent view (with full native hover/context actions), plus aggregated pending/running/unread badges on collapsed project folders and independent switches in **Settings → Appearance**.
    - **Install / Uninstall**: Clone the repo and run `node install.mjs install --json` (or `node install.mjs uninstall --json`).
 3. **Model-Pool Quota Pace Prediction, Cache-Drop Diagnostics & CNY Exchange Rate** — [`shixiaogaoya/chuanban-antigravity-diag`](https://github.com/shixiaogaoya/chuanban-antigravity-diag) (by [@shixiaogaoya](https://github.com/shixiaogaoya))
    - Native `2.37.0+` Sidecar UI plugin (`/pane` + `/global`) offering live `5h / weekly` model-pool quota pace prediction, local SQLite cache-drop & `step_type = 23` compaction diagnostics, and 24h USD/CNY conversion. *(Note: live quota prediction queries the host frontend's `retrieveUserQuotaSummary` via local CDP, which carries a different risk boundary from the built-in zero-network offline `Token Analytics` plugin.)*
    - **Install / Uninstall**: Clone the repo and run `node install.mjs install --json` (or `node install.mjs uninstall --json`).
 
-> *Disclaimer*: Community add-ons are independently maintained by their respective authors and read internal client React Fiber / Redux state at runtime. Run `node install.mjs verify --safe-mode` in this theme repository anytime to bypass `user/` scripts for troubleshooting.
+> *Disclaimer*: Community add-ons (#2–#3 above) are independently maintained by their respective authors and read internal client React Fiber / Redux state at runtime. Run `node install.mjs verify --safe-mode` in this theme repository anytime to bypass `user/` scripts for troubleshooting.
+
+## Credits
+
+- **Built-in Sidebar Quota Card** — Adapted and integrated from [@ghang](https://github.com/ghang)'s [`ghang/ghang-antigravity-local-ui`](https://github.com/ghang/ghang-antigravity-local-ui). The manual click-to-query edition (powered by official `agy usage --json`, zero background polling) is now built directly into **Settings → Appearance** with no external install needed. If you specifically want 60s background auto-polling or top-bar pool capsules, see the upstream repo's opt-in `quota-bar-pro` module (at your own risk).
 
 ## License
 

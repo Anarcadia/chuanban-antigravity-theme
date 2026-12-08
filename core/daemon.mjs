@@ -794,7 +794,7 @@ function resolveActiveChannelEndpoints(channelMode = 'auto', userCfg = {}) {
 // ============================================================================
 // 2. 动态构建注入载荷（支持 core/ + user/ 实时合并与热更新签名）
 // ============================================================================
-const BASE_VERSION = '20261207-v6.3.9-en';
+const BASE_VERSION = '20261208-v6.3.10-en';
 let cachedBundleSig = '';
 let cachedInjectScript = '';
 let cachedIframeInjectScript = '';
@@ -4929,6 +4929,14 @@ function rebuildBundleIfNeeded(opts = {}) {
     normalizedSelectors.excludeI18n +=
       ', [data-testid^="credential-row-"] [data-testid="credential-scope-display"], [data-testid="credential-host-chips"], [data-testid="chat-credential-card-hosts"], [data-testid="chat-mention-chip"], [data-testid^="chat-mention-option-"], [data-testid="session-speaker-label"], [data-testid="session-ref-title"]';
   }
+  if (
+    typeof normalizedSelectors.excludeI18n === 'string' &&
+    normalizedSelectors.excludeI18n.trim() &&
+    !normalizedSelectors.excludeI18n.includes('sidebar-agent-row-summary')
+  ) {
+    normalizedSelectors.excludeI18n +=
+      ', [data-testid="sidebar-agent-row-summary"], [data-testid="conversation-hover-card-machine-name"], [data-testid="mobile-deployment-name"], [data-testid="breadcrumb-collapsible-label"]';
+  }
 
   const DEFAULT_ALLOWED_ORIGINS = [
     'http://127.0.0.1',
@@ -4973,8 +4981,45 @@ function rebuildBundleIfNeeded(opts = {}) {
   lastObservedDarkPreset = darkPreset;
   syncAmarkHostThemeState();
 
+  const stripLegacyQuotaUserBlocks = (rawText, kind) => {
+    const src = String(rawText || '');
+    if (!src) return { text: '', removed: 0 };
+    const markerPairs =
+      kind === 'js'
+        ? [
+            ['/* __CHUANBAN_GHANG_MANUAL_QUOTA_START__ */', '/* __CHUANBAN_GHANG_MANUAL_QUOTA_END__ */'],
+            ['/* __AG_PLUGIN_QUOTA_BAR_START__ */', '/* __AG_PLUGIN_QUOTA_BAR_END__ */']
+          ]
+        : [
+            ['/* __CHUANBAN_GHANG_MANUAL_QUOTA_CSS_START__ */', '/* __CHUANBAN_GHANG_MANUAL_QUOTA_CSS_END__ */'],
+            ['/* __CHUANBAN_PRISM_TACTILE_OVERRIDE_START__ */', '/* __CHUANBAN_PRISM_TACTILE_OVERRIDE_END__ */'],
+            ['/* __AG_PLUGIN_QUOTA_BAR_START__ */', '/* __AG_PLUGIN_QUOTA_BAR_END__ */']
+          ];
+    let out = src;
+    let removed = 0;
+    for (const [startMarker, endMarker] of markerPairs) {
+      let searchFrom = 0;
+      while (true) {
+        const startIdx = out.indexOf(startMarker, searchFrom);
+        if (startIdx === -1) break;
+        const endIdx = out.indexOf(endMarker, startIdx + startMarker.length);
+        if (endIdx === -1) break;
+        let cutStart = startIdx;
+        while (cutStart > 0 && (out[cutStart - 1] === ' ' || out[cutStart - 1] === '\t')) cutStart -= 1;
+        let cutEnd = endIdx + endMarker.length;
+        while (cutEnd < out.length && (out[cutEnd] === '\r' || out[cutEnd] === '\n')) cutEnd += 1;
+        out = out.slice(0, cutStart) + out.slice(cutEnd);
+        removed += 1;
+        searchFrom = cutStart;
+      }
+    }
+    return { text: out, removed };
+  };
+
   const baseCss = readTextSafe(path.join(CORE_DIR, 'theme.css'), '');
-  const customCss = !SAFE_MODE && modules.customCss ? readTextSafe(path.join(USER_DIR, 'custom.css'), '') : '';
+  const rawCustomCss = !SAFE_MODE && modules.customCss ? readTextSafe(path.join(USER_DIR, 'custom.css'), '') : '';
+  const filteredCustomCss = stripLegacyQuotaUserBlocks(rawCustomCss, 'css');
+  const customCss = filteredCustomCss.text;
 
   const mergedDict =
     installedLocale === 'none'
@@ -4985,7 +5030,22 @@ function rebuildBundleIfNeeded(opts = {}) {
           !SAFE_MODE ? normalizeOverrideDict(readJsonSafe(path.join(USER_DIR, 'i18n.override.json'), {})) : {}
         );
 
-  const customJs = !SAFE_MODE && modules.customJs ? readTextSafe(path.join(USER_DIR, 'custom.js'), '') : '';
+  const rawCustomJs = !SAFE_MODE && modules.customJs ? readTextSafe(path.join(USER_DIR, 'custom.js'), '') : '';
+  const filteredCustomJs = stripLegacyQuotaUserBlocks(rawCustomJs, 'js');
+  const customJs = filteredCustomJs.text;
+  if (filteredCustomCss.removed > 0 || filteredCustomJs.removed > 0) {
+    const noticeKey = `${filteredCustomCss.removed}:${filteredCustomJs.removed}`;
+    if (rebuildBundleIfNeeded._lastLegacyQuotaNotice !== noticeKey) {
+      rebuildBundleIfNeeded._lastLegacyQuotaNotice = noticeKey;
+      const noticeMsg = `[Daemon] Ignored legacy user/custom quota block(s) in memory (css=${filteredCustomCss.removed}, js=${filteredCustomJs.removed}) to prevent conflict with built-in quota card. Run "node install.mjs install" to back up and permanently clean user/custom.*.`;
+      console.warn(noticeMsg);
+      try {
+        if (typeof logDaemonEvent === 'function') logDaemonEvent(`WARN ${noticeMsg}`);
+      } catch {}
+    }
+  } else {
+    rebuildBundleIfNeeded._lastLegacyQuotaNotice = null;
+  }
   const runtimeTemplate = readTextSafe(path.join(CORE_DIR, 'runtime.js'), '');
   const installedEditors = editorsState.publicList;
 
