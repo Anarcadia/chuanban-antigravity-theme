@@ -1,5 +1,15 @@
 # Changelog
 
+## [v6.3.11] - 2026-12-10 — Issue #84 PDF Preview Hang/Lag Fix, Zero `:has()` CSS Architecture & Unified O(1) PDF Subtree Isolation
+
+-   **Eliminated All 21 Active CSS `:has()` Rules with Permanent Build Gate (Resolves Issue #84 by `@AAustinFAN` · `core/theme.css`, `core/runtime.js`)**:
+    -   Removed all 21 active `:has()` selectors that kept Blink's `RuleFeatureSet::uses_has_` enabled and triggered expensive whole-page style invalidations during PDF canvas/textLayer interactions, replacing them with zero-overhead `data-*` state attributes (`data-ag-mono-icon`, `data-ag-ctx-open`, `data-has-copy-btn`, `data-ag-slash-wrap-row`, `data-ag-closed-shelf-wrap`) driven by targeted animation probes (`ag-mono-icon-probe`, `ag-composer-shelf-probe`) and micro-observers; clean teardown verified with `enabled: false`.
+    -   Removed `.pdf-sdk-root` font-variable overrides (preserving native PDF text-layer metrics) and ancestor-negation `:not([data-markdown-root] *)` selectors while preserving exact typography & zero-ink-bleed rendering across macOS CoreText and Windows DirectWrite.
+    -   Enforced a permanent zero-`:has(` gate in the build pipeline so `:has()` cannot regress.
+-   **Unified O(1) Cached PDF Subtree Isolation Across Observers & Document Listeners (`core/runtime.js`, `core/daemon.mjs`)**:
+    -   Added `window.__ag_is_pdf_subtree` combining an exact static PDF selector whitelist (`.pdf-sdk-root`, `.pdf-viewer`, `.pdfViewer`, `.textLayer`, `.annotationLayer`, `.canvasWrapper`, `[data-page-number]`, `canvas`) with 300ms-throttled dynamic large-`<canvas>` container detection (excluding terminals, editors, conversations, dialogs, sidebars, and Token Analytics), backed by a `true+false` `WeakMap` cache with `WeakRef`-based automatic invalidation when PDFs open or close.
+    -   Wired `isPdfSubtree` short-circuiting across appearance, metrics, and document-level `click`/`focusin` listeners, and early-exited `ensureAppearanceWarmNightToggle` when the Settings surface is closed (0 `toggle-group` scans while scrolling a 15-page PDF; verified live on macOS `2.39.0` & Windows 11 `2.39.0.0` with 14/14 regression suites passing and zero defects).
+
 ## [v6.3.10] - 2026-12-08 — Antigravity 2.39+/Insiders P0 Sidebar Quota Mount Fix, Quota Card Fade Toggle (#80), Legacy `ghang` Conflict Closure (#81) & Win11 Audit Fixes (`F-W6310-1 ~ F-W6310-2`)
 
 -   **[P0] Fixed Sidebar Quota Card Mounting Inside Horizontal Settings-Button Row Wrapper on Antigravity `2.39+` / Insiders (`core/runtime.js`)**:
