@@ -1,5 +1,15 @@
 # Changelog
 
+## [v6.3.12] - 2026-12-10 — Issue #86 & PR #87 True O(1) PDF Scroll Isolation & Zero-Positional/Empty CSS Architecture
+
+-   **True O(1) Split-Cache + Event-Driven `pdfSentinel` PDF Subtree Isolation (Merged & Extended PR #87 by `@Kagura-0001`, Resolves Issue #86 JS Overhead · `core/runtime.js`, `core/daemon.mjs`)**:
+    -   Decoupled `staticPdfCache` (10 exact static selectors including `.pdf-viewport` and `.page-container`) from `dynamicPdfCache` (unnamed large-`<canvas>` containers) and evaluated static selectors + `parentElement` static cache hits *before* `refreshDynamicPdfRoots()`. Official `.pdf-sdk-root` PDF scrolling and double-buffered canvas recycling now invoke `refreshDynamicPdfRoots()` **`0` times** and wipe chat negative caches **`0` times**.
+    -   Added a first-registered `pdfSentinel` `MutationObserver` that only sets `pdfRootsDirty = true` when non-static `<canvas>` elements mount/unmount or resize, eliminating Blink C++ `document.getElementsByTagName('canvas')` full-document `HTMLCollection` traversals during both PDF scrolling and normal chat streaming.
+    -   Pre-built an O(1) `guardAncestors` `Set` (extending PR #87's `contains()` optimization), deduplicated sibling canvas parent walks, skipped static-root canvases early, and removed `cv.clientWidth / cv.clientHeight` forced synchronous layout reads (reducing patch JS CPU time during dense 20-page PDF scrolling from `62–104 ms` down to `0.7 ms`).
+-   **Eliminated `RecalcStyle` Doubling & Synchronous `drawImage` Style Flushes During PDF Scroll (Resolves Issue #86 Non-JS Overhead · `core/theme.css`, `core/runtime.js`)**:
+    -   Replaced global `div:nth-child(1 of div:not(...)...:not(:empty))` composer top-tray selectors — which stamped sticky `ChildrenAffectedByForwardPositionalRules` and `ChildrenAffectedByEmpty` flags onto PDF virtualizer containers and forced synchronous C++ `UpdateStyleAndLayoutTreeForNode` inside `CanvasRenderingContext2D::drawImage` — with a composer-scoped `data-ag-composer-tray="1"|"extra"` attribute synced via `@keyframes ag-composer-host-probe` + composer-only micro-observer (0 callbacks during PDF scrolling or chat streaming).
+    -   Split mixed ID/class ancestor `:is()` selectors on composer top controls to restore O(1) Blink `SelectorFilter` Bloom-filter fast rejection on PDF `.textLayer span` nodes, eliminated combinator-in-`:is()` universal-bucket fallbacks across macOS & Windows, and added permanent zero-`:nth-*/:empty` & zero-layout-read build/VM gates (`RecalcStyle` reduced by `50.8%`, `drawImage` restored to unpatched baseline, `>50ms` frame spikes reduced to `0`).
+
 ## [v6.3.11] - 2026-12-10 — Issue #84 PDF Preview Hang/Lag Fix, Zero `:has()` CSS Architecture & Unified O(1) PDF Subtree Isolation
 
 -   **Eliminated All 21 Active CSS `:has()` Rules with Permanent Build Gate (Resolves Issue #84 by `@AAustinFAN` · `core/theme.css`, `core/runtime.js`)**:
