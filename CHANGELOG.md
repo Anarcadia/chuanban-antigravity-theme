@@ -1,5 +1,11 @@
 # Changelog
 
+## [v6.3.13] - 2026-12-11 — PR #88 Hot-Upgrade Stale `process.execPath` Recovery & Cross-Formula Symlink Guard
+
+-   **Fixed In-Place Hot-Upgrade `ENOENT` After Upgrading or Pruning Node While Daemon Is Running (Merged & Hardened PR #88 by `@jaredwang` · `core/daemon.mjs`)**:
+    -   **Homebrew `Cellar` Stable Symlink Promotion with Same-Formula `realpathSync` Guard (`R1`)**: When the background daemon's `process.execPath` points into a versioned `Cellar/<formula>/<ver>/bin/node` path, `triggerInPlaceHotUpgradeAsync()` proactively resolves back to the matching stable Homebrew symlink (`<brewPrefix>/bin/node` for `node`, `<brewPrefix>/opt/<formula>/bin/node` for keg-only formulas like `node@22`) while verifying via `realpathSync` that the symlink still resolves inside the same `Cellar/<formula>/` tree. This eliminates `spawn ... ENOENT` after `brew upgrade node && brew cleanup`, prevents LaunchAgent `plist` downgrade when `HOMEBREW_NO_INSTALL_CLEANUP=1` keeps old Cellar directories around, and prevents accidental downgrade if `bin/node` was force-linked to an older keg-only formula.
+    -   **Zero-Subprocess Version-Manager Fallback Chain**: When the original `process.execPath` has been deleted, falls back cleanly across `AG_STABLE_NODE_CANDIDATES`, Homebrew symlinks, derived version-manager shims/aliases (`fnm` including `~/.fnm`, `nvm` sorted by highest semver, `mise`, `asdf`, and `volta` across macOS/Linux/Windows), `PATH` (handling Windows quoted entries and `.exe` validation), and standard platform locations (`<0.1 ms` pure metadata checks, zero synchronous subprocess blocking), logging transitions via `logDaemonEvent`.
+
 ## [v6.3.12] - 2026-12-10 — Issue #86 & PR #87 True O(1) PDF Scroll Isolation & Zero-Positional/Empty CSS Architecture
 
 -   **True O(1) Split-Cache + Event-Driven `pdfSentinel` PDF Subtree Isolation (Merged & Extended PR #87 by `@Kagura-0001`, Resolves Issue #86 JS Overhead · `core/runtime.js`, `core/daemon.mjs`)**:

@@ -794,7 +794,7 @@ function resolveActiveChannelEndpoints(channelMode = 'auto', userCfg = {}) {
 // ============================================================================
 // 2. 动态构建注入载荷（支持 core/ + user/ 实时合并与热更新签名）
 // ============================================================================
-const BASE_VERSION = '20261210-v6.3.12-en';
+const BASE_VERSION = '20261211-v6.3.13-en';
 let cachedBundleSig = '';
 let cachedInjectScript = '';
 let cachedIframeInjectScript = '';
@@ -1860,6 +1860,219 @@ function readUpgradeLogTailSummary(logPath) {
   }
 }
 
+function isRunnableNodeBinary(filePath, platform = process.platform, fsApi = fs) {
+  if (typeof filePath !== 'string' || !filePath || /[\0\r\n]/.test(filePath)) return false;
+  try {
+    const st = fsApi.statSync(filePath, { throwIfNoEntry: false });
+    if (!st || !st.isFile()) return false;
+    if (platform === 'win32') {
+      return /\.exe$/i.test(filePath);
+    }
+    if (typeof fsApi.accessSync === 'function') {
+      const xOk = fsApi.constants?.X_OK ?? fs.constants.X_OK;
+      fsApi.accessSync(filePath, xOk);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseNvmVersionDirName(name) {
+  const m = String(name || '').match(/^v?(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function isSameHomebrewFormulaCandidate(candPath, brewPrefix, formula, platform = process.platform, fsApi = fs) {
+  if (!candPath || !brewPrefix || !formula || typeof fsApi?.realpathSync !== 'function') return false;
+  try {
+    const realCand = String(fsApi.realpathSync(candPath) || '');
+    if (!realCand) return false;
+    let realPrefix = String(brewPrefix || '');
+    try {
+      realPrefix = String(fsApi.realpathSync(brewPrefix) || brewPrefix);
+    } catch {}
+    const expectedPrefix = `${realPrefix.replace(/\/+$/, '')}/Cellar/${formula}/`;
+    if (platform === 'darwin') {
+      return realCand.slice(0, expectedPrefix.length).toLowerCase() === expectedPrefix.toLowerCase();
+    }
+    return realCand.startsWith(expectedPrefix);
+  } catch {
+    return false;
+  }
+}
+
+function resolveUpgradeNodeExecPath({
+  execPath = process.execPath,
+  platform = process.platform,
+  home = os.homedir(),
+  env = process.env,
+  fsApi = fs
+} = {}) {
+  const pathMod = platform === 'win32' ? path.win32 : path.posix;
+  const delim = platform === 'win32' ? ';' : ':';
+  const nodeBinName = platform === 'win32' ? 'node.exe' : 'node';
+
+  const envExtra = env?.AG_STABLE_NODE_CANDIDATES
+    ? String(env.AG_STABLE_NODE_CANDIDATES)
+        .split(delim)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  let cellarBrewPrefix = '';
+  let cellarFormula = '';
+  const cellarCandidates = [];
+  const derivedManagerCandidates = [];
+  const normalizedExec = String(execPath || '');
+
+  if (platform === 'darwin' || platform === 'linux') {
+    const cellarMatch = normalizedExec.match(/^(.*)\/Cellar\/([^/]+)\/[^/]+\/bin\/(node)$/i);
+    if (cellarMatch) {
+      cellarBrewPrefix = cellarMatch[1];
+      cellarFormula = cellarMatch[2];
+      const binName = cellarMatch[3];
+      if (cellarFormula.toLowerCase() !== 'node') {
+        cellarCandidates.push(pathMod.join(cellarBrewPrefix, 'opt', cellarFormula, 'bin', binName));
+        cellarCandidates.push(pathMod.join(cellarBrewPrefix, 'bin', binName));
+      } else {
+        cellarCandidates.push(pathMod.join(cellarBrewPrefix, 'bin', binName));
+        cellarCandidates.push(pathMod.join(cellarBrewPrefix, 'opt', cellarFormula, 'bin', binName));
+      }
+    }
+
+    const fnmMatch = normalizedExec.match(/^(.*\/\.?fnm)\/node-versions\/[^/]+\/installation\/bin\/(node)$/i);
+    if (fnmMatch) {
+      derivedManagerCandidates.push(pathMod.join(fnmMatch[1], 'aliases', 'default', 'bin', fnmMatch[2]));
+    }
+
+    const nvmMatch = normalizedExec.match(/^(.*\/\.nvm)\/versions\/node\/[^/]+\/bin\/(node)$/i);
+    if (nvmMatch) {
+      const nvmDir = nvmMatch[1];
+      const binName = nvmMatch[2];
+      derivedManagerCandidates.push(pathMod.join(nvmDir, 'current', 'bin', binName));
+      try {
+        const versionsDir = pathMod.join(nvmDir, 'versions', 'node');
+        if (typeof fsApi.readdirSync === 'function') {
+          const versions = fsApi
+            .readdirSync(versionsDir)
+            .map((entry) => ({ entry, parsed: parseNvmVersionDirName(entry) }))
+            .filter((item) => item.parsed)
+            .sort((a, b) => {
+              for (let i = 0; i < 3; i++) {
+                if (b.parsed[i] !== a.parsed[i]) return b.parsed[i] - a.parsed[i];
+              }
+              return 0;
+            });
+          for (const item of versions) {
+            derivedManagerCandidates.push(pathMod.join(versionsDir, item.entry, 'bin', binName));
+          }
+        }
+      } catch {}
+    }
+
+    const miseMatch = normalizedExec.match(/^(.*\/mise)\/installs\/node\/[^/]+\/bin\/(node)$/i);
+    if (miseMatch) {
+      derivedManagerCandidates.push(pathMod.join(miseMatch[1], 'shims', miseMatch[2]));
+    }
+
+    const asdfMatch = normalizedExec.match(/^(.*\/\.asdf)\/installs\/nodejs\/[^/]+\/bin\/(node)$/i);
+    if (asdfMatch) {
+      derivedManagerCandidates.push(pathMod.join(asdfMatch[1], 'shims', asdfMatch[2]));
+    }
+
+    const voltaMatch = normalizedExec.match(/^(.*)\/tools\/image\/node\/[^/]+\/bin\/(node)$/i);
+    if (voltaMatch) {
+      derivedManagerCandidates.push(pathMod.join(voltaMatch[1], 'bin', voltaMatch[2]));
+    }
+  } else if (platform === 'win32') {
+    const winFnmMatch = normalizedExec.match(
+      /^(.*[\\/]\.?fnm)[\\/]node-versions[\\/][^\\/]+[\\/]installation[\\/](node\.exe)$/i
+    );
+    if (winFnmMatch) {
+      derivedManagerCandidates.push(pathMod.join(winFnmMatch[1], 'aliases', 'default', winFnmMatch[2]));
+    }
+
+    const winVoltaMatch = normalizedExec.match(
+      /^(.*)[\\/]tools[\\/]image[\\/]node[\\/][^\\/]+[\\/](node\.exe)$/i
+    );
+    if (winVoltaMatch) {
+      derivedManagerCandidates.push(pathMod.join(winVoltaMatch[1], 'bin', winVoltaMatch[2]));
+    }
+  }
+
+  // 常驻 daemon 从 Homebrew 版本化 Cellar 路径运行时，优先解析回同公式稳定软链：
+  // 既避免 `brew upgrade node && brew cleanup` 后旧路径被删导致 ENOENT，
+  // 也避免 `HOMEBREW_NO_INSTALL_CLEANUP=1` 时子进程仍沿用旧 Cellar 导致 plist 退化，
+  // 同时通过 realpathSync 核验候选确实属于同一 Cellar/<formula>/，防止被跨公式软链（如 node@20）劫持降级。
+  if (cellarCandidates.length > 0) {
+    for (const cand of envExtra) {
+      if (isRunnableNodeBinary(cand, platform, fsApi)) return cand;
+    }
+    for (const cand of cellarCandidates) {
+      if (
+        isRunnableNodeBinary(cand, platform, fsApi) &&
+        isSameHomebrewFormulaCandidate(cand, cellarBrewPrefix, cellarFormula, platform, fsApi)
+      ) {
+        return cand;
+      }
+    }
+  }
+
+  if (isRunnableNodeBinary(execPath, platform, fsApi)) {
+    return execPath;
+  }
+
+  const rawPathEnv = platform === 'win32' ? env?.Path || env?.PATH || '' : env?.PATH || '';
+  const pathCandidates = String(rawPathEnv)
+    .split(delim)
+    .map((dir) => dir.trim().replace(/^"+|"+$/g, ''))
+    .filter(Boolean)
+    .map((dir) => pathMod.join(dir, nodeBinName));
+
+  const staticCandidates =
+    platform === 'darwin'
+      ? [
+          '/opt/homebrew/bin/node',
+          '/usr/local/bin/node',
+          '/opt/homebrew/opt/node/bin/node',
+          '/usr/local/opt/node/bin/node',
+          '/opt/homebrew/opt/node@24/bin/node',
+          '/opt/homebrew/opt/node@22/bin/node',
+          pathMod.join(home, 'Library', 'Application Support', 'fnm', 'aliases', 'default', 'bin', 'node'),
+          pathMod.join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin', 'node'),
+          pathMod.join(home, '.volta', 'bin', 'node')
+        ]
+      : platform === 'linux'
+        ? [
+            '/home/linuxbrew/.linuxbrew/bin/node',
+            '/home/linuxbrew/.linuxbrew/opt/node/bin/node',
+            '/usr/local/bin/node',
+            '/usr/bin/node',
+            pathMod.join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin', 'node'),
+            pathMod.join(home, '.volta', 'bin', 'node')
+          ]
+        : [
+            ...(env?.NVM_SYMLINK ? [pathMod.join(env.NVM_SYMLINK, 'node.exe')] : []),
+            pathMod.join(env?.ProgramFiles || 'C:\\Program Files', 'nodejs', 'node.exe'),
+            pathMod.join(env?.['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'nodejs', 'node.exe'),
+            pathMod.join(env?.LOCALAPPDATA || pathMod.join(home, 'AppData', 'Local'), 'Programs', 'nodejs', 'node.exe'),
+            pathMod.join(home, '.volta', 'bin', 'node.exe')
+          ];
+
+  const seen = new Set();
+  for (const cand of [...envExtra, ...cellarCandidates, ...derivedManagerCandidates, ...pathCandidates, ...staticCandidates]) {
+    if (!cand || seen.has(cand)) continue;
+    seen.add(cand);
+    if (isRunnableNodeBinary(cand, platform, fsApi)) {
+      return cand;
+    }
+  }
+
+  return execPath;
+}
+
 function triggerInPlaceHotUpgradeAsync() {
   if (SAFE_MODE || RUN_ONCE || daemonExiting) return false;
   if (activeConfig?.modules?.updateCheck === false) return false;
@@ -1904,9 +2117,18 @@ function triggerInPlaceHotUpgradeAsync() {
     logFd = null;
   }
 
+  const upgradeNodeExec = resolveUpgradeNodeExecPath();
+  if (upgradeNodeExec !== process.execPath) {
+    try {
+      logDaemonEvent(
+        `[Update] Resolved hot-upgrade Node runtime ${upgradeNodeExec} (process.execPath=${process.execPath})`
+      );
+    } catch {}
+  }
+
   let child = null;
   try {
-    child = spawn(process.execPath, [installScript, 'upgrade', '--target-dir', ROOT_DIR], {
+    child = spawn(upgradeNodeExec, [installScript, 'upgrade', '--target-dir', ROOT_DIR], {
       cwd: ROOT_DIR,
       detached: true,
       windowsHide: true,
