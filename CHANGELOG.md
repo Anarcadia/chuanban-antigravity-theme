@@ -1,5 +1,15 @@
 # Changelog
 
+## [v6.3.14] - 2026-12-11 — PR #85 Streaming Quota CLI, Issue #83 Windows Terminal Flash Fix & Issue #82 Usage-Gated Smart Auto-Refresh
+
+-   **Early-Return Streaming `agy usage --json`, `AGY_CLI_DISABLE_AUTO_UPDATE=true` & Single-Instance Drain Guard (Merged & Hardened PR #85 by `@lingengyuan`, Resolves Issue #83 by `@GuyunLuke` · `core/daemon.mjs`, `plugins/chuanban-token-analytics/sidecars/token_analytics/quota_cli.mjs`)**:
+    -   **Eliminated Windows 11 Blank Terminal Window Flash (Issue #83)**: Passes `AGY_CLI_DISABLE_AUTO_UPDATE=true` when spawning `agy usage --json` in both the daemon and the Token Analytics sidecar, preventing official `agy` from spawning `--bg-updater` → `agy --version` without `CREATE_NO_WINDOW`.
+    -   **57% Faster Quota Queries via Streaming Early Resolve**: Streams `stdout` via `spawn` + `StringDecoder` and resolves as soon as a complete `status === "SUCCESS"` JSON payload with non-empty `groups` arrives (bypassing the 1.1–5.0s trailing Clearcut shutdown stall while letting the child exit cleanly in the background).
+    -   **Single-Instance Drain Mutex**: Tracks any background-draining `agy` child (with a `6.5s` grace cap) so back-to-back queries await clean process exit before spawning, guaranteeing at most `1` `agy` subprocess runs at any moment.
+-   **Opt-In Usage-Gated Reservoir Smart Auto-Refresh (`quotaBarSmartRefresh`, Default `OFF` · Addresses Issue #82 · `core/daemon.mjs`, `core/runtime.js`, `core/theme.css`)**:
+    -   Adds a single default-**`OFF`** secondary toggle (**`Smart Auto-Refresh on Usage`**) under **Settings → Appearance → Sidebar Quota Card**. When `OFF` (the default), behavior remains 100% click/hover user-gesture driven with zero background process spawns.
+    -   When explicitly enabled, a daemon-wide **Token Budget Reservoir** tracks monotonic per-conversation high-water deltas ($\Delta W = \Delta\text{billedOut}\times 5 + \Delta\text{inTok}\times 1 + \Delta\text{cacheRead}\times 0.1$; initial observation sets baseline $\Delta = 0$ so browsing old chats never triggers a fetch, and scalar tracking still works even if the Live Metrics Pill UI is turned off) and refreshes once only when: (1) $W \ge 60,000$ or $\Delta\text{calls} \ge 8$, (2) all SQLite writes have settled for $\ge 8\text{s}$, (3) $\ge 180\text{s}$ has elapsed since the last refresh, and (4) at least one Antigravity window is visible (holding `Armed` while hidden and releasing on focus). Also hydrates $\ge 30\text{m}$ stale cache on cold boot (`2.5s` delay) and refreshes once across `resetSec + 5s` bucket boundaries, with silent failure backoff and bidirectional reservoir reset on manual click/hover refreshes.
+
 ## [v6.3.13] - 2026-12-11 — PR #88 Hot-Upgrade Stale `process.execPath` Recovery & Cross-Formula Symlink Guard
 
 -   **Fixed In-Place Hot-Upgrade `ENOENT` After Upgrading or Pruning Node While Daemon Is Running (Merged & Hardened PR #88 by `@jaredwang` · `core/daemon.mjs`)**:
