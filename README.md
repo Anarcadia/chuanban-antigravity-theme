@@ -1,4 +1,4 @@
-# Chuanban Antigravity Theme (`v6.3.14` · Global Lightweight Edition)
+# Chuanban Antigravity Theme (`v6.3.15` · Global Lightweight Edition)
 
 > **Language Editions**: **English Lightweight Edition (Current)** · [简体中文完整汉化版 (`chuanban-antigravity-theme-patch`)](https://github.com/Anarcadia/chuanban-antigravity-theme-patch)
 
@@ -106,7 +106,7 @@ All personal settings live in `~/.gemini/antigravity/theme-patch/user/` (`%USERP
 
 ## Credits
 
-- **Built-in Sidebar Quota Card** — Adapted and integrated from [@ghang](https://github.com/ghang)'s [`ghang/ghang-antigravity-local-ui`](https://github.com/ghang/ghang-antigravity-local-ui). The manual click-to-query edition (powered by official `agy usage --json`, zero background polling) is now built directly into **Settings → Appearance** with no external install needed. If you specifically want 60s background auto-polling or top-bar pool capsules, see the upstream repo's opt-in `quota-bar-pro` module (at your own risk).
+- **Built-in Sidebar Quota Card** — Adapted and integrated from [@ghang](https://github.com/ghang)'s [`ghang/ghang-antigravity-local-ui`](https://github.com/ghang/ghang-antigravity-local-ui). The zero-polling edition (powered by official `agy usage --json`: syncs once on client startup with a `90s` cooldown, then queries on click/hover by default, plus an optional usage-gated smart auto-refresh toggle) is built directly into **Settings → Appearance** with no external install needed. If you specifically want 60s background auto-polling or top-bar pool capsules, see the upstream repo's opt-in `quota-bar-pro` module (at your own risk).
 
 ## License
 

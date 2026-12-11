@@ -1,5 +1,12 @@
 # Changelog
 
+## [v6.3.15] - 2026-12-11 — Issue #91 Session-Scoped Decoupled Cold-Boot Quota Hydration & `90s` Short Cooldown
+
+-   **Decoupled Client Startup Quota Hydration from `Smart Auto-Refresh on Usage` (Resolves Issue #91 by `@GuyunLuke` · `core/daemon.mjs`, `core/runtime.js`)**:
+    -   **Two-Tier Gate Separation**: Split `isQuotaColdBootGateOpen()` from `isQuotaSmartRefreshGateOpen()`. Users who keep **Sidebar Quota Card** disabled (default `OFF`) or run in `--safe-mode` / `--once` still trigger zero CLI calls; users who enable **Sidebar Quota Card** now automatically receive `1` initial `agy usage --json` sync `2.5s` after the client window becomes visible on startup (and when toggling the card on) even when **`Smart Auto-Refresh on Usage`** remains `OFF` (single startup attempt with zero background retry polling if offline; ongoing refreshes remain strictly click/hover driven unless smart refresh is enabled).
+    -   **Resident Daemon Client-Session Lifecycle Tracking & `90s` Short Cooldown**: Lowered the cold-boot cache threshold from `30m (1800s)` to **`90s`** so restarting the client or switching machines refreshes stale quota promptly while still absorbing rapid config-tweak restarts. Fixed resident `daemon.mjs` retaining `coldBootEvaluated = true` across client exits by resetting session hydration when all BrowserWS + HTTP CDP channels close (or after `5s` with 0 open windows in macOS Dock), while guarding against transient `450ms` HTTP heartbeat hiccups when BrowserWS remains connected and spawning `0` extra CLI calls when opening additional workspace windows or running `Reload Window`.
+    -   **`document_start` Visibility Recovery & 3-Language Settings Copy**: Added `DOMContentLoaded` boot fallback, `__ag_report_quota_visibility_fn` heartbeat self-healing, and updated `zh-CN` / `ja` / `en` Appearance descriptions to match the decoupled startup behavior (`38/38` regression scenarios passing).
+
 ## [v6.3.14] - 2026-12-11 — PR #85 Streaming Quota CLI, Issue #83 Windows Terminal Flash Fix & Issue #82 Usage-Gated Smart Auto-Refresh
 
 -   **Early-Return Streaming `agy usage --json`, `AGY_CLI_DISABLE_AUTO_UPDATE=true` & Single-Instance Drain Guard (Merged & Hardened PR #85 by `@lingengyuan`, Resolves Issue #83 by `@GuyunLuke` · `core/daemon.mjs`, `plugins/chuanban-token-analytics/sidecars/token_analytics/quota_cli.mjs`)**:
