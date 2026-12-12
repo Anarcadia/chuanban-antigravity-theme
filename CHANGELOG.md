@@ -1,5 +1,13 @@
 # Changelog
 
+## [v6.3.16] - 2026-12-12 — Antigravity `2.40.0` Compatibility Closure, `Shift + Right-Click` Host Menu Yield & `doctor` Diagnostics
+
+-   **Preserved Clean `Shift + Right-Click` & Pass-Through Yield to Antigravity `2.40.0+` Official Menus (`core/runtime.js`)**:
+    -   Antigravity `2.40.0` Electron desktop main windows do not register a default `webContents` context-menu handler; both official Base UI menus and native OS IPC menus (`window.electronNative.showContextMenu`), as well as Monaco/xterm menus, are driven by renderer event propagation. When `e.shiftKey` is held or a `PASS_THROUGH_SEL` zone (sidebar conversation rows, titlebar, tabs, Monaco, xterm) is right-clicked, the theme's capture listener now dismisses any open theme card (`if (menuEl) closeMenu()`) and returns immediately *without* calling `e.preventDefault()` or `e.stopImmediatePropagation()`, cleanly yielding to Antigravity's official host / editor menus instead of producing a dead click.
+-   **Synced Antigravity `2.40.0` Dynamic Selector Guards & Structured `doctor` `i18n` Diagnostics (`core/runtime.js`, `core/daemon.mjs`, `install.mjs`)**:
+    -   Added `[data-testid="sidebar-agent-row-provisioning-status"]` across runtime selector guards and `daemon.mjs` config migrations alongside `2.40.0` verification (`customWindowControls` default-on local vs `!isSshWindow` split, dual Side Question live metrics capsules, and `agy 1.5.28` quota streaming).
+    -   Added a structured `i18n` diagnostic section in `node install.mjs doctor` (`status: "english_edition"` on this pure-English lightweight edition, zero false warnings).
+
 ## [v6.3.15] - 2026-12-11 — Issue #91 Session-Scoped Decoupled Cold-Boot Quota Hydration & `90s` Short Cooldown
 
 -   **Decoupled Client Startup Quota Hydration from `Smart Auto-Refresh on Usage` (Resolves Issue #91 by `@GuyunLuke` · `core/daemon.mjs`, `core/runtime.js`)**:
