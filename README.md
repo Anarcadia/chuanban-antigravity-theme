@@ -103,7 +103,7 @@ All personal settings live in `~/.gemini/antigravity/theme-patch/user/` (`%USERP
    - **Install / Uninstall**: Clone the repo and run `node install.mjs install --json` (or `node install.mjs uninstall --json`).
 4. **agy-orch: A native board for working with multiple agents** ([repository](https://github.com/linziyanleo/agy-orch), by [@linziyanleo](https://github.com/linziyanleo))
    - Stay in Antigravity while Codex, Claude Code, Pi, or another local CLI agent reviews a plan, checks your code, or makes a scoped fix in a separate Git worktree. Follow tasks, findings, and results in one native board, full-width or alongside your chat.
-   - Optional and independently maintained. The board follows the theme’s light and dark modes without requiring or modifying the theme patch. DSH (DeepSeek Harness) support is planned for the next release and is not available yet. See the [installation guide](https://github.com/linziyanleo/agy-orch/blob/main/INSTALL.md) and [security notes](https://github.com/linziyanleo/agy-orch/blob/main/SECURITY.md).
+   - Optional and independently maintained. The board follows the theme’s light and dark modes without requiring or modifying the theme patch. See the [installation guide](https://github.com/linziyanleo/agy-orch/blob/main/INSTALL.md) and [security notes](https://github.com/linziyanleo/agy-orch/blob/main/SECURITY.md).
 
 > *Disclaimer*: Community add-ons (#2–#3 above) are independently maintained by their respective authors and read internal client React Fiber / Redux state at runtime. Run `node install.mjs verify --safe-mode` in this theme repository anytime to bypass `user/` scripts for troubleshooting.
 
