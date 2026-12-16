@@ -101,6 +101,9 @@ All personal settings live in `~/.gemini/antigravity/theme-patch/user/` (`%USERP
 3. **Model-Pool Quota Pace Prediction, Cache-Drop Diagnostics & CNY Exchange Rate** — [`shixiaogaoya/chuanban-antigravity-diag`](https://github.com/shixiaogaoya/chuanban-antigravity-diag) (by [@shixiaogaoya](https://github.com/shixiaogaoya))
    - Native `2.37.0+` Sidecar UI plugin (`/pane` + `/global`) offering live `5h / weekly` model-pool quota pace prediction, local SQLite cache-drop & `step_type = 23` compaction diagnostics, and 24h USD/CNY conversion. *(Note: live quota prediction queries the host frontend's `retrieveUserQuotaSummary` via local CDP, which carries a different risk boundary from the built-in zero-network offline `Token Analytics` plugin.)*
    - **Install / Uninstall**: Clone the repo and run `node install.mjs install --json` (or `node install.mjs uninstall --json`).
+4. **agy-orch: A native board for working with multiple agents** ([repository](https://github.com/linziyanleo/agy-orch), by [@linziyanleo](https://github.com/linziyanleo))
+   - Stay in Antigravity while Codex, Claude Code, Pi, or another local CLI agent reviews a plan, checks your code, or makes a scoped fix in a separate Git worktree. Follow tasks, findings, and results in one native board, full-width or alongside your chat.
+   - Optional and independently maintained. The board follows the theme’s light and dark modes without requiring or modifying the theme patch. See the [installation guide](https://github.com/linziyanleo/agy-orch/blob/main/INSTALL.md) and [security notes](https://github.com/linziyanleo/agy-orch/blob/main/SECURITY.md).
 
 > *Disclaimer*: Community add-ons (#2–#3 above) are independently maintained by their respective authors and read internal client React Fiber / Redux state at runtime. Run `node install.mjs verify --safe-mode` in this theme repository anytime to bypass `user/` scripts for troubleshooting.
 
