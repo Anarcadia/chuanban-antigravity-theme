@@ -1,9 +1,9 @@
 ---
 name: chuanban-antigravity-theme
-description: Warm-paper editorial theme, Claude-inspired typography, compact context menus, recessed-well canvas shading, native context quota ring toggle, live context metrics capsule, zero-:has() / zero-positional true O(1) PDF preview isolation, and zero-CDP native Sidecar SQLite Token Analytics for Google Antigravity 2.0 (v6.3.16 Global English Lightweight Edition · aligned with Antigravity 2.40.0+ / 2.39.0+ / 2.38.0+ / 2.37.0+ / 2.36.0+ / 2.34.0+ and Insiders 1.0.20261101+ on macOS, Windows, and Linux). 8 SSoT presets with dual-mode bridge/yield variable injection, default-enabled native context & quota indicator, zero static color tables, zero `.asar` tampering, zero npm dependencies, <1 MB font download (or 0 MB pure native mode), and 2.5s hot-reload user layer. Trigger when the user asks to install, upgrade, customize, or troubleshoot the Chuanban Antigravity Theme.
+description: Warm-paper editorial theme, Claude-inspired typography, compact context menus, recessed-well canvas shading, native context quota ring toggle, live context metrics capsule, zero-:has() / zero-positional true O(1) PDF preview isolation, zero-VDOM-mutation single-tilde (`~`) strikethrough collision guard, and zero-CDP native Sidecar SQLite Token Analytics for Google Antigravity 2.0 (v6.3.17 Global English Lightweight Edition · aligned with Antigravity 2.40.1+ / 2.40.0+ / 2.39.0+ / 2.38.0+ / 2.37.0+ / 2.36.0+ / 2.34.0+ and Insiders 1.0.20261101+ on macOS, Windows, and Linux). 8 SSoT presets with dual-mode bridge/yield variable injection, default-enabled native context & quota indicator, zero static color tables, zero `.asar` tampering, zero npm dependencies, <1 MB font download (or 0 MB pure native mode), and 2.5s hot-reload user layer. Trigger when the user asks to install, upgrade, customize, or troubleshoot the Chuanban Antigravity Theme.
 ---
 
-# Chuanban Antigravity Theme (v6.3.16 · Global Lightweight Edition — AI Agent Deployment Contract)
+# Chuanban Antigravity Theme (v6.3.17 · Global Lightweight Edition — AI Agent Deployment Contract)
 
 ## 0. Mandatory AI Agent Onboarding & Adaptive Language Protocol
 
@@ -120,7 +120,7 @@ Edits inside `user/` take effect automatically within `2.5s` without restarting 
   - `"preset"`: `"morandi"` | `"absolutely"` | `"native"` | `"claude-desktop-purewhite"` | `"vintage-deep"`
   - `"darkPreset"`: `"onyx"` | `"claude-warm"`
   - `"fontMode"`: `"anthropic"` | `"native"` (hot-swappable in `2.5s`!)
-  - `"modules"`: toggle `"metrics"`, `"tokenAnalytics"`, `"composerWaxSeal"`, `"contextMenu"`, `"cdpAutoRelaunch"`, `"customCss"`, `"customJs"`, or set top-level `"enabled": false` to cleanly unload all styles live.
+  - `"modules"`: toggle `"metrics"`, `"tokenAnalytics"`, `"composerWaxSeal"`, `"cjkTildeFix"` (alias `"tildeStrikeGuard"`, zero-VDOM-mutation restoration for single-tilde `~` range/approx/path `<del>` collisions, active across all presets including `"native"`), `"contextMenu"`, `"cdpAutoRelaunch"`, `"customCss"`, `"customJs"`, or set top-level `"enabled": false` to cleanly unload all styles live.
   - `"themeVars"` / `"darkThemeVars"`: e.g. `{ "--ag-chat-font-size": "16px" }`.
 - **`user/custom.css`**: Append standard CSS (`#antigravity-user-custom-style`).
 - **`user/custom.js`**: Sandboxed frontend hook with `ctx.onCleanup(fn)`.

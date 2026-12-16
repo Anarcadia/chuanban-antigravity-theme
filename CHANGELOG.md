@@ -1,5 +1,15 @@
 # Changelog
 
+## [v6.3.17] - 2026-12-16 — Zero-VDOM-Mutation Single-Tilde (`~`) Guard (#90), Composer Bottom-Row Right Alignment (#97) & Antigravity `2.40.1` Runtime Hardening
+
+-   **Zero-VDOM-Mutation Single-Tilde (`~`) Strikethrough Collision Guard & Lossless Clipboard Restoration (Resolves Issue #90 by `@Lxxyx` · `core/runtime.js`, `core/theme.css`)**:
+    -   Prevents Antigravity's `singleTilde: true` GFM parser from swallowing pairs of single `~` characters (e.g., `~/Documents and ~/Downloads`, `~10 min to ~20 min`, `2~3 options vs 2~3 runs`, `v1.2~v1.5`) into accidental `<del>` strikethrough spans—without ever calling `replaceChild` on React-managed DOM nodes (zero streaming reconciler `NotFoundError` crash risk).
+    -   Combines a React Fiber HAST / code-stripped raw Markdown ground-truth fast path with a two-sided seam (`leftSeam && rightSeam`) heuristic and single-token revision exemption so legitimate `~~strikethrough~~` edits remain 100% intact. Restores visual `~` via `del[data-ag-tilde-restored="1"]::before/::after` and reconstructs clean plain-text + semantic HTML on `copy` across line-start/line-end text-leaf boundaries (configurable via `modules.cjkTildeFix: false` / alias `tildeStrikeGuard`, honored in `--safe-mode`).
+-   **Fixed Composer Bottom-Row Capsule & Action Buttons Shifting Left Without Permissions Selector (Resolves Issue #97 by `@cwh-forge` · `core/theme.css`)**:
+    -   Added `justify-content: flex-end !important` to `div[data-ag-row-mode] > div:last-child`, keeping the live telemetry capsule and voice/send buttons flush-right in workspace-free sessions (both `middle` and narrow `bottom` row modes) while preserving left-aligned permissions button spacing when present.
+-   **Antigravity `2.40.1` Zero-Callback Composer Tray Observer, Context-Menu Native Yield & Subagent Lineage Memory Hardening (`core/runtime.js`, `core/daemon.mjs`)**:
+    -   Scoped `shelfStateObs` to `{ childList: true }` on composer hosts and direct non-card tray divs (`0` observer callbacks during Lexical typing and streaming capsule updates); yielded `.file-viewer-root`, `[data-testid="plugin-nav-items"]`, and non-local URL/bookmark `[data-testid="artifact-card"]` to official Base UI context menus; compacted 200-subagent lineage signatures via SHA-1 and capped renderer `metricsById` at a `32`-entry watched-pane-safe LRU.
+
 ## [v6.3.16] - 2026-12-12 — Antigravity `2.40.0` Compatibility Closure, `Shift + Right-Click` Host Menu Yield & `doctor` Diagnostics
 
 -   **Preserved Clean `Shift + Right-Click` & Pass-Through Yield to Antigravity `2.40.0+` Official Menus (`core/runtime.js`)**:
