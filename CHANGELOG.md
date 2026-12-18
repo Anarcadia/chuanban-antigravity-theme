@@ -1,5 +1,16 @@
 # Changelog
 
+## [v6.3.19] - 2026-12-19 — Antigravity `2.42.0` & `2.41.3` Dual-Platform Drift Closure, `nativeStorage` Strong-Contrast Sync, `Gemini Helium` Telemetry & Zero-WMI Win32 PEB Fallback
+
+-   **Electron `window.nativeStorage` Strong-Contrast & Light/Dark Surface Token Closure (`core/runtime.js`, `core/theme.css`, `install.mjs`)**:
+    -   Added a 6-key `window.nativeStorage` (`getItems` + `onChanged`) mirror with automatic hot-reload unsubscribe so `jetski.contrast` (`app_storage.json` in `2.41.3+ / 2.42.0`), `theme-mode`, and `pluginThemePresetCache` sync live to `html[data-ag-contrast="strong"]` and recessed-well borders.
+    -   Promoted light and dark `--glass-highlight`, `.agy-sidebar-raised(:hover)`, `--editor-selection-background`, and `--editor-comment-selection-background` overrides into pure SSoT `core/theme.css`, added `[data-testid="holiday-snow-overlay"]` to PDF canvas guards, and added a read-only `officialPlugins.themeDelivery` 4-state diagnostic to `install.mjs doctor`.
+-   **Token Analytics `Gemini Helium` (`1556` High / `1557` Medium) & `2.42.0` Canonical Model Merging (`plugins/chuanban-token-analytics`)**:
+    -   Added Protobuf `enumId: 1556` (`Gemini Helium (High)`), `1557` (`Gemini Helium (Medium)`), `gemini-4-neon-control`, and historical enums `1403`/`1427`/`1537` with official Helium rates (`$1.50 / $0.075 / $7.50` per 1M tokens, `SIDECAR_TA_CACHE_REV = 3`).
+    -   Canonicalized `2.42.0` `Gemini Carbon / Neon / Hydrogen / Argon` display labels into unified `Gemini 4 ...` rows across analytics, `Orchestrator (...)` formatting, and custom `tokenPricing` rules.
+-   **Win32 Zero-WMI PEB CommandLine Fallback, Multi-Encoding CLI Decoder & Zoom Dedupe (`install.mjs`, `core/daemon.mjs`, `core/runtime.js`)**:
+    -   Added `buildWin32PebCmdHelperPs()` (`NtQueryInformationProcess` + `ReadProcessMemory`) so M2 cold-boot relay and `doctor` work reliably when Win11 WMI fails (`0x800700a4`), added `decodeWin32CliBuffer()` (UTF-16LE / UTF-8 / GB18030) for `schtasks` diagnostics, unified single-press `Ctrl+=/Ctrl+-/Ctrl+0` `60ms` zoom dedupe on Windows/Linux, and auto-synced global `SKILL.md` on install/upgrade.
+
 ## [v6.3.18] - 2026-12-18 — Win32 Host Version Self-Healing (PR #99 / #103), `ctx.injectStyle` & `ctx.onAppearanceBoxReady` Plugin Hooks (#100 / #102) & Antigravity `2.41.3` Hardening
 
 -   **Win32 Host-Exe Version Detection Self-Healing (Merged PR #99 by `@Kanade-Tachibana2525`, Closes #103 by `@guyishuo` · `core/daemon.mjs`, `install.mjs`)**:
