@@ -313,7 +313,7 @@ function buildManifest(baseDir = __dirname) {
       bytes: stat.size
     };
   }
-  const targetVersion = '6.3.17';
+  const targetVersion = '6.3.18';
   const daemonSrc = fs.readFileSync(path.join(coreDir, 'daemon.mjs'), 'utf8');
   const escapedTargetVer = targetVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!new RegExp(`-v${escapedTargetVer}(?:-en)?['"]`).test(daemonSrc)) {
@@ -682,6 +682,7 @@ const WIN32_HOST_EXE_NAMES = {
   stable: 'Antigravity.exe',
   insiders: 'Antigravity - Insiders.exe'
 };
+const WIN32_LOW_TRUST_EXE_CACHE_SOURCES = new Set(['path-scan', 'lnk-heuristic', 'ps-lnk']);
 
 function normalizeWin32Channel(channel) {
   return String(channel || '').toLowerCase() === 'insiders' ? 'insiders' : 'stable';
@@ -808,21 +809,27 @@ function scanWin32PathForHostExe(channel, env = process.env) {
   if (!rawPath) return '';
   const sep = rawPath.includes(';') ? ';' : path.delimiter;
   const seen = new Set();
+  let legacyFallback = '';
   for (const rawDir of rawPath.split(sep)) {
     const dir = String(rawDir || '').trim().replace(/^"(.*)"$/, '$1');
     if (!dir) continue;
     const key = dir.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const direct = path.join(dir, exeName);
-    if (validateWin32HostExe(direct, ch)) return direct;
+    const candidates = [path.join(dir, exeName)];
     const base = path.win32.basename(dir).toLowerCase();
     if (base === 'bin') {
-      const parentExe = path.join(path.dirname(dir), exeName);
-      if (validateWin32HostExe(parentExe, ch)) return parentExe;
+      candidates.push(path.join(path.dirname(dir), exeName));
+    }
+    for (const cand of candidates) {
+      if (!validateWin32HostExe(cand, ch)) continue;
+      if (fs.existsSync(path.join(path.dirname(cand), 'resources', 'app.asar'))) {
+        return cand;
+      }
+      if (!legacyFallback) legacyFallback = cand;
     }
   }
-  return '';
+  return legacyFallback;
 }
 
 function extractWin32ExePathsFromLnkBuffer(buf, channel) {
@@ -942,17 +949,23 @@ function resolveWin32HostExeFast({
     }
   }
 
-  // 3. Validated cache (.cache/win32-host-exe.json); refresh size/mtime on client update without evicting
+  // 3. Validated cache (.cache/win32-host-exe.json); refresh size/mtime on client update without evicting.
+  // Low-trust heuristic cache entries (path-scan / lnk-heuristic / ps-lnk) must NOT shadow canonical default-dir installs.
+  let lowTrustCacheHit = null;
   if (targetDir) {
     const cache = readWin32HostExeCache(targetDir);
     const entry = cache.channels[ch];
     if (entry && entry.exePath) {
       const v = validateWin32HostExe(entry.exePath, ch);
       if (v) {
-        if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
-          writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, entry.source || 'cache');
+        const src = String(entry.source || 'discovered');
+        if (!WIN32_LOW_TRUST_EXE_CACHE_SOURCES.has(src)) {
+          if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
+            writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, src);
+          }
+          return { exePath: v.exePath, source: `cache:${src}` };
         }
-        return { exePath: v.exePath, source: `cache:${entry.source || 'discovered'}` };
+        lowTrustCacheHit = { valid: v, entry, source: src };
       }
     }
   }
@@ -960,7 +973,20 @@ function resolveWin32HostExeFast({
   // 4. Default install locations (%LOCALAPPDATA%, %ProgramFiles%, %ProgramFiles(x86)%)
   for (const cand of getWin32DefaultExeCandidates(ch, env, homeDir)) {
     const v = validateWin32HostExe(cand, ch);
-    if (v) return { exePath: v.exePath, source: 'default-dir' };
+    if (v) {
+      if (writeCache && targetDir && lowTrustCacheHit) {
+        writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, 'default-dir');
+      }
+      return { exePath: v.exePath, source: 'default-dir' };
+    }
+  }
+
+  if (lowTrustCacheHit) {
+    const { valid: v, entry, source: src } = lowTrustCacheHit;
+    if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
+      writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, src);
+    }
+    return { exePath: v.exePath, source: `cache:${src}` };
   }
 
   // 5. Pure-fs PATH scan (direct exe or bin\..\Antigravity.exe, zero `where` spawn)
@@ -1302,6 +1328,12 @@ function readHostVersionAndProcesses(channel = 'auto', opts = {}) {
       : { exePath: '', source: null };
     let stableExe = fastStable.exePath;
     let insidersExe = fastInsiders.exePath;
+    const stableExplicit = ['cli-arg', 'env', 'user-config'].includes(fastStable.source);
+    const insidersExplicit = ['cli-arg', 'env', 'user-config'].includes(fastInsiders.source);
+    const isLowTrustWin32Source = (src) => {
+      const norm = String(src || '').replace(/^cache:/, '');
+      return WIN32_LOW_TRUST_EXE_CACHE_SOURCES.has(norm);
+    };
     const psProbe = [
       `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
       `$ErrorActionPreference = 'SilentlyContinue'`,
@@ -1369,17 +1401,23 @@ function readHostVersionAndProcesses(channel = 'auto', opts = {}) {
           writeWin32HostExeCacheEntry(targetDir, ch, valid.exePath, src);
           return valid.exePath;
         };
-        if (allowStable && !stableExe) {
-          stableExe =
-            tryAcceptDiscovered('stable', info.lnkStableExe, 'ps-lnk') ||
+        if (allowStable && (!stableExe || isLowTrustWin32Source(fastStable.source))) {
+          const regOrLnkStable =
             tryAcceptDiscovered('stable', info.regStableExe, 'ps-registry') ||
-            '';
+            (!stableExe ? tryAcceptDiscovered('stable', info.lnkStableExe, 'ps-lnk') : '');
+          if (regOrLnkStable && (!stableExe || regOrLnkStable.toLowerCase() !== stableExe.toLowerCase())) {
+            stableExe = regOrLnkStable;
+            delete channelVersions.stable;
+          }
         }
-        if (allowInsiders && !insidersExe) {
-          insidersExe =
-            tryAcceptDiscovered('insiders', info.lnkInsidersExe, 'ps-lnk') ||
+        if (allowInsiders && (!insidersExe || isLowTrustWin32Source(fastInsiders.source))) {
+          const regOrLnkInsiders =
             tryAcceptDiscovered('insiders', info.regInsidersExe, 'ps-registry') ||
-            '';
+            (!insidersExe ? tryAcceptDiscovered('insiders', info.lnkInsidersExe, 'ps-lnk') : '');
+          if (regOrLnkInsiders && (!insidersExe || regOrLnkInsiders.toLowerCase() !== insidersExe.toLowerCase())) {
+            insidersExe = regOrLnkInsiders;
+            delete channelVersions.insiders;
+          }
         }
 
         const rawProcs = Array.isArray(info.procs) ? info.procs : info.procs ? [info.procs] : [];
@@ -1390,8 +1428,18 @@ function readHostVersionAndProcesses(channel = 'auto', opts = {}) {
             const procExe = String(p.exe || '').trim();
             if (procExe && validateWin32HostExe(procExe, ch)) {
               writeWin32HostExeCacheEntry(targetDir, ch, procExe, 'running-process');
-              if (ch === 'stable' && !stableExe) stableExe = procExe;
-              if (ch === 'insiders' && !insidersExe) insidersExe = procExe;
+              if (ch === 'stable' && !stableExplicit && (!stableExe || stableExe.toLowerCase() !== procExe.toLowerCase())) {
+                stableExe = procExe;
+                delete channelVersions.stable;
+              }
+              if (
+                ch === 'insiders' &&
+                !insidersExplicit &&
+                (!insidersExe || insidersExe.toLowerCase() !== procExe.toLowerCase())
+              ) {
+                insidersExe = procExe;
+                delete channelVersions.insiders;
+              }
             }
             const sameChannelExe = ch === 'insiders' ? insidersExe : stableExe;
             return {

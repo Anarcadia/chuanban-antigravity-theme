@@ -1,4 +1,4 @@
-# Chuanban Antigravity Theme (`v6.3.17` · Global Lightweight Edition)
+# Chuanban Antigravity Theme (`v6.3.18` · Global Lightweight Edition)
 
 > **Language Editions**: **English Lightweight Edition (Current)** · [简体中文完整汉化版 (`chuanban-antigravity-theme-patch`)](https://github.com/Anarcadia/chuanban-antigravity-theme-patch)
 
@@ -84,8 +84,8 @@ node install.mjs verify
 
 All personal settings live in `~/.gemini/antigravity/theme-patch/user/` (`%USERPROFILE%\.gemini\antigravity\theme-patch\user\` on Windows) and are never overwritten on upgrade:
 - `user/config.json` — switch `preset`, `darkPreset`, `fontMode` (`"anthropic"` | `"native"`), `--ag-chat-font-size`, or toggle individual `modules` (`metrics`, `tokenAnalytics`, `contextMenu`, `composerWaxSeal`, `autoEnableContextUsageIndicator`).
-- `user/custom.css` — custom CSS overrides.
-- `user/custom.js` — sandboxed JS hooks (tag custom UI roots with `data-ag-plugin-ui="1"` for zero-overhead observer bypass).
+- `user/custom.css` — custom CSS overrides (auto-disabled under `native` preset so palette overrides yield cleanly).
+- `user/custom.js` — sandboxed JS hooks with `ctx.injectStyle(id, css, { persistInNative: true })`, `ctx.onAppearanceBoxReady(fn)`, and `ctx.onCleanup(fn)` (tag custom UI roots with `data-ag-plugin-ui="1"` for zero-overhead observer bypass).
 - **macOS Insiders Upgrade Note**: Stable checks semver (`2.34.0+`) while macOS Insiders checks `minInsidersBuild` (`20261101000000+`). If you are upgrading from `v6.2.2` or earlier on a macOS Insiders-only setup, run a one-time `node install.mjs install` from the latest package or `git pull` so future hot upgrades use per-channel Insiders checks.
 
 ---

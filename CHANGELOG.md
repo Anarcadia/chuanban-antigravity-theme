@@ -1,5 +1,16 @@
 # Changelog
 
+## [v6.3.18] - 2026-12-18 — Win32 Host Version Self-Healing (PR #99 / #103), `ctx.injectStyle` & `ctx.onAppearanceBoxReady` Plugin Hooks (#100 / #102) & Antigravity `2.41.3` Hardening
+
+-   **Win32 Host-Exe Version Detection Self-Healing (Merged PR #99 by `@Kanade-Tachibana2525`, Closes #103 by `@guyishuo` · `core/daemon.mjs`, `install.mjs`)**:
+    -   Prevented low-trust heuristic cache entries (`path-scan` / `lnk-heuristic` / `ps-lnk`) from shadowing canonical default install directories (`%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe`), automatically healing poisoned caches when a default install or running host process is detected.
+    -   Hardened `scanWin32PathForHostExe()` to prefer Antigravity 2.x directories containing `resources/app.asar` over legacy 1.x `resources/app` directories when both exist on `PATH` (preserving legacy fallback if no `app.asar` candidate exists).
+-   **Community Plugin UI Persistence & Zero-Extra-Observer Settings Hook (Closes #100 & Addresses #102 by `@GuyunLuke` · `core/runtime.js`)**:
+    -   Added `ctx.injectStyle(id, css, { persistInNative = true, autoCleanup = true })` so plugin UI styles remain active under `preset: "native"` without affecting `user/custom.css` palette bypass, while staying managed in head-tail ordering and auto-removing on hot reload.
+    -   Added `ctx.onAppearanceBoxReady(fn)` reusing the host's Appearance settings card mount hook with `WeakSet` deduplication and automatic cleanup, eliminating per-plugin `document.body` subtree `MutationObserver` overhead.
+-   **Antigravity `2.41.3` Compatibility Verification (`core/runtime.js`, `core/daemon.mjs`)**:
+    -   Verified 0 missing host classes across all 22 patch-referenced selectors and synced 6 new `2.41.3` dynamic-name `excludeI18n` selectors (`custom-view-pane-title`, `plugin-view-title-bar-title`, `voice-picker-name`, `voice-settings-name`, `bottom-terminal-panel-title`, `url-security-host`).
+
 ## [v6.3.17] - 2026-12-16 — Zero-VDOM-Mutation Single-Tilde (`~`) Guard (#90), Composer Bottom-Row Right Alignment (#97) & Antigravity `2.40.1` Runtime Hardening
 
 -   **Zero-VDOM-Mutation Single-Tilde (`~`) Strikethrough Collision Guard & Lossless Clipboard Restoration (Resolves Issue #90 by `@Lxxyx` · `core/runtime.js`, `core/theme.css`)**:

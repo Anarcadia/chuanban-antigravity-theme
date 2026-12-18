@@ -1,9 +1,9 @@
 ---
 name: chuanban-antigravity-theme
-description: Warm-paper editorial theme, Claude-inspired typography, compact context menus, recessed-well canvas shading, native context quota ring toggle, live context metrics capsule, zero-:has() / zero-positional true O(1) PDF preview isolation, zero-VDOM-mutation single-tilde (`~`) strikethrough collision guard, and zero-CDP native Sidecar SQLite Token Analytics for Google Antigravity 2.0 (v6.3.17 Global English Lightweight Edition · aligned with Antigravity 2.40.1+ / 2.40.0+ / 2.39.0+ / 2.38.0+ / 2.37.0+ / 2.36.0+ / 2.34.0+ and Insiders 1.0.20261101+ on macOS, Windows, and Linux). 8 SSoT presets with dual-mode bridge/yield variable injection, default-enabled native context & quota indicator, zero static color tables, zero `.asar` tampering, zero npm dependencies, <1 MB font download (or 0 MB pure native mode), and 2.5s hot-reload user layer. Trigger when the user asks to install, upgrade, customize, or troubleshoot the Chuanban Antigravity Theme.
+description: Warm-paper editorial theme, Claude-inspired typography, compact context menus, recessed-well canvas shading, native context quota ring toggle, live context metrics capsule, zero-:has() / zero-positional true O(1) PDF preview isolation, zero-VDOM-mutation single-tilde (`~`) strikethrough collision guard, and zero-CDP native Sidecar SQLite Token Analytics for Google Antigravity 2.0 (v6.3.18 Global English Lightweight Edition · aligned with Antigravity 2.41.3+ / 2.40.1+ / 2.40.0+ / 2.39.0+ / 2.38.0+ / 2.37.0+ / 2.36.0+ / 2.34.0+ and Insiders 1.0.20261101+ on macOS, Windows, and Linux). 8 SSoT presets with dual-mode bridge/yield variable injection, default-enabled native context & quota indicator, zero static color tables, zero `.asar` tampering, zero npm dependencies, <1 MB font download (or 0 MB pure native mode), and 2.5s hot-reload user layer. Trigger when the user asks to install, upgrade, customize, or troubleshoot the Chuanban Antigravity Theme.
 ---
 
-# Chuanban Antigravity Theme (v6.3.17 · Global Lightweight Edition — AI Agent Deployment Contract)
+# Chuanban Antigravity Theme (v6.3.18 · Global Lightweight Edition — AI Agent Deployment Contract)
 
 ## 0. Mandatory AI Agent Onboarding & Adaptive Language Protocol
 
@@ -122,8 +122,8 @@ Edits inside `user/` take effect automatically within `2.5s` without restarting 
   - `"fontMode"`: `"anthropic"` | `"native"` (hot-swappable in `2.5s`!)
   - `"modules"`: toggle `"metrics"`, `"tokenAnalytics"`, `"composerWaxSeal"`, `"cjkTildeFix"` (alias `"tildeStrikeGuard"`, zero-VDOM-mutation restoration for single-tilde `~` range/approx/path `<del>` collisions, active across all presets including `"native"`), `"contextMenu"`, `"cdpAutoRelaunch"`, `"customCss"`, `"customJs"`, or set top-level `"enabled": false` to cleanly unload all styles live.
   - `"themeVars"` / `"darkThemeVars"`: e.g. `{ "--ag-chat-font-size": "16px" }`.
-- **`user/custom.css`**: Append standard CSS (`#antigravity-user-custom-style`).
-- **`user/custom.js`**: Sandboxed frontend hook with `ctx.onCleanup(fn)`.
+- **`user/custom.css`**: Append standard CSS (`#antigravity-user-custom-style`, automatically disabled when `preset: "native"` is active so palette overrides yield cleanly).
+- **`user/custom.js`**: Sandboxed frontend hook providing `ctx.injectStyle(id, css, { persistInNative = true })` (isolated plugin UI stylesheet that survives `native` preset & auto-cleans on reload), `ctx.onAppearanceBoxReady(fn)` (zero-extra-observer hook for `[data-ag-plugin-settings-box="1"]`), and `ctx.onCleanup(fn)`.
 
 ### Troubleshooting & Rollback
 ```bash

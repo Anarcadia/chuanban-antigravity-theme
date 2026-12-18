@@ -90,6 +90,7 @@ const WIN32_HOST_EXE_NAMES = {
   stable: 'Antigravity.exe',
   insiders: 'Antigravity - Insiders.exe'
 };
+const WIN32_LOW_TRUST_EXE_CACHE_SOURCES = new Set(['path-scan', 'lnk-heuristic', 'ps-lnk']);
 
 function normalizeWin32Channel(channel) {
   return String(channel || '').toLowerCase() === 'insiders' ? 'insiders' : 'stable';
@@ -216,21 +217,27 @@ function scanWin32PathForHostExe(channel, env = process.env) {
   if (!rawPath) return '';
   const sep = rawPath.includes(';') ? ';' : path.delimiter;
   const seen = new Set();
+  let legacyFallback = '';
   for (const rawDir of rawPath.split(sep)) {
     const dir = String(rawDir || '').trim().replace(/^"(.*)"$/, '$1');
     if (!dir) continue;
     const key = dir.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const direct = path.join(dir, exeName);
-    if (validateWin32HostExe(direct, ch)) return direct;
+    const candidates = [path.join(dir, exeName)];
     const base = path.win32.basename(dir).toLowerCase();
     if (base === 'bin') {
-      const parentExe = path.join(path.dirname(dir), exeName);
-      if (validateWin32HostExe(parentExe, ch)) return parentExe;
+      candidates.push(path.join(path.dirname(dir), exeName));
+    }
+    for (const cand of candidates) {
+      if (!validateWin32HostExe(cand, ch)) continue;
+      if (fs.existsSync(path.join(path.dirname(cand), 'resources', 'app.asar'))) {
+        return cand;
+      }
+      if (!legacyFallback) legacyFallback = cand;
     }
   }
-  return '';
+  return legacyFallback;
 }
 
 function extractWin32ExePathsFromLnkBuffer(buf, channel) {
@@ -350,17 +357,23 @@ function resolveWin32HostExeFast({
     }
   }
 
-  // 3. Validated cache (.cache/win32-host-exe.json); refresh size/mtime on client update without evicting
+  // 3. Validated cache (.cache/win32-host-exe.json); refresh size/mtime on client update without evicting.
+  // Low-trust heuristic cache entries (path-scan / lnk-heuristic / ps-lnk) must NOT shadow canonical default-dir installs.
+  let lowTrustCacheHit = null;
   if (targetDir) {
     const cache = readWin32HostExeCache(targetDir);
     const entry = cache.channels[ch];
     if (entry && entry.exePath) {
       const v = validateWin32HostExe(entry.exePath, ch);
       if (v) {
-        if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
-          writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, entry.source || 'cache');
+        const src = String(entry.source || 'discovered');
+        if (!WIN32_LOW_TRUST_EXE_CACHE_SOURCES.has(src)) {
+          if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
+            writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, src);
+          }
+          return { exePath: v.exePath, source: `cache:${src}` };
         }
-        return { exePath: v.exePath, source: `cache:${entry.source || 'discovered'}` };
+        lowTrustCacheHit = { valid: v, entry, source: src };
       }
     }
   }
@@ -368,7 +381,20 @@ function resolveWin32HostExeFast({
   // 4. Default install locations (%LOCALAPPDATA%, %ProgramFiles%, %ProgramFiles(x86)%)
   for (const cand of getWin32DefaultExeCandidates(ch, env, homeDir)) {
     const v = validateWin32HostExe(cand, ch);
-    if (v) return { exePath: v.exePath, source: 'default-dir' };
+    if (v) {
+      if (writeCache && targetDir && lowTrustCacheHit) {
+        writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, 'default-dir');
+      }
+      return { exePath: v.exePath, source: 'default-dir' };
+    }
+  }
+
+  if (lowTrustCacheHit) {
+    const { valid: v, entry, source: src } = lowTrustCacheHit;
+    if (writeCache && (v.size !== entry.size || v.mtimeMs !== entry.mtimeMs)) {
+      writeWin32HostExeCacheEntry(targetDir, ch, v.exePath, src);
+    }
+    return { exePath: v.exePath, source: `cache:${src}` };
   }
 
   // 5. Pure-fs PATH scan (direct exe or bin\..\Antigravity.exe, zero `where` spawn)
@@ -795,7 +821,7 @@ function resolveActiveChannelEndpoints(channelMode = 'auto', userCfg = {}) {
 // ============================================================================
 // 2. 动态构建注入载荷（支持 core/ + user/ 实时合并与热更新签名）
 // ============================================================================
-const BASE_VERSION = '20261216-v6.3.17-en';
+const BASE_VERSION = '20261218-v6.3.18-en';
 let cachedBundleSig = '';
 let cachedInjectScript = '';
 let cachedIframeInjectScript = '';
@@ -1176,38 +1202,71 @@ async function resolveHostAppVersionsAsync({ force = false } = {}) {
           }
         }
       } else if (process.platform === 'win32') {
-        const stableExe = resolveWin32HostExeFast({
+        const stableRes = resolveWin32HostExeFast({
           channel: 'stable',
           targetDir: ROOT_DIR,
           configWin32HostExe: activeConfig.win32HostExe,
           homeDir: home
-        }).exePath;
-        const insidersExe = resolveWin32HostExeFast({
+        });
+        const insidersRes = resolveWin32HostExeFast({
           channel: 'insiders',
           targetDir: ROOT_DIR,
           configWin32HostExe: activeConfig.win32HostExe,
           homeDir: home
-        }).exePath;
-        if (stableExe || insidersExe) {
-          const ps = [
-            `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
-            `$ErrorActionPreference = 'SilentlyContinue'`,
-            `$s = ${stableExe ? `(Get-Item -LiteralPath '${stableExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
-            `$i = ${insidersExe ? `(Get-Item -LiteralPath '${insidersExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
-            `@{ stable = $s; insiders = $i } | ConvertTo-Json -Compress`
-          ].join('; ');
-          const r = await execFileAsync(
-            'powershell',
-            ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps],
-            3000
-          );
-          if (r.ok && r.stdout.trim()) {
-            try {
-              const info = JSON.parse(r.stdout.trim());
-              if (typeof info.stable === 'string' && info.stable.trim()) detected.stable = info.stable.trim();
-              if (typeof info.insiders === 'string' && info.insiders.trim()) detected.insiders = info.insiders.trim();
-            } catch {}
-          }
+        });
+        const stableExplicit = ['cli-arg', 'env', 'user-config'].includes(stableRes.source);
+        const insidersExplicit = ['cli-arg', 'env', 'user-config'].includes(insidersRes.source);
+        const stableExe = stableRes.exePath;
+        const insidersExe = insidersRes.exePath;
+        const ps = [
+          `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`,
+          `$ErrorActionPreference = 'SilentlyContinue'`,
+          `$running = @{}`,
+          `try { Get-CimInstance Win32_Process -Filter "Name = 'Antigravity.exe' OR Name = 'Antigravity - Insiders.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -notmatch '--type=|--crashpad|--utility-sub-type=|--import=|sidecar_sdk|--ms-enable-electron-run-as-node' -and $_.ExecutablePath } | ForEach-Object { $ch = if ($_.Name -match 'Insiders') { 'insiders' } else { 'stable' }; if (-not $running.ContainsKey($ch)) { $running[$ch] = [string]$_.ExecutablePath } } } catch {}`,
+          `if ($running.Count -eq 0) { Get-Process -Name 'Antigravity','Antigravity - Insiders' -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object { $p = ($_.Group | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1); if ($null -eq $p) { $p = $_.Group | Select-Object -First 1 }; if ($null -ne $p) { try { $ep = [string]$p.Path; if ($ep) { $ch = if ($_.ProcessName -match 'Insiders') { 'insiders' } else { 'stable' }; if (-not $running.ContainsKey($ch)) { $running[$ch] = $ep } } } catch {} } } }`,
+          `$rStableExe = [string]$running['stable']`,
+          `$rInsidersExe = [string]$running['insiders']`,
+          `$rStableVer = if ($rStableExe -and (Test-Path -LiteralPath $rStableExe)) { (Get-Item -LiteralPath $rStableExe).VersionInfo.ProductVersion } else { $null }`,
+          `$rInsidersVer = if ($rInsidersExe -and (Test-Path -LiteralPath $rInsidersExe)) { (Get-Item -LiteralPath $rInsidersExe).VersionInfo.ProductVersion } else { $null }`,
+          `$s = ${stableExe ? `(Get-Item -LiteralPath '${stableExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
+          `$i = ${insidersExe ? `(Get-Item -LiteralPath '${insidersExe.replace(/'/g, "''")}').VersionInfo.ProductVersion` : '$null'}`,
+          `@{ stable = $s; insiders = $i; runningStableExe = $rStableExe; runningStableVer = $rStableVer; runningInsidersExe = $rInsidersExe; runningInsidersVer = $rInsidersVer } | ConvertTo-Json -Compress`
+        ].join('; ');
+        const r = await execFileAsync(
+          'powershell',
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps],
+          4500
+        );
+        if (r.ok && r.stdout.trim()) {
+          try {
+            const info = JSON.parse(r.stdout.trim());
+            const pickChannelVersion = (ch, explicit, fallbackVer, runExe, runVer) => {
+              if (!explicit && typeof runExe === 'string' && runExe.trim()) {
+                const valid = validateWin32HostExe(runExe, ch);
+                if (valid) {
+                  writeWin32HostExeCacheEntry(ROOT_DIR, ch, valid.exePath, 'running-process');
+                  if (typeof runVer === 'string' && runVer.trim()) {
+                    return runVer.trim();
+                  }
+                }
+              }
+              return typeof fallbackVer === 'string' && fallbackVer.trim() ? fallbackVer.trim() : null;
+            };
+            detected.stable = pickChannelVersion(
+              'stable',
+              stableExplicit,
+              info.stable,
+              info.runningStableExe,
+              info.runningStableVer
+            );
+            detected.insiders = pickChannelVersion(
+              'insiders',
+              insidersExplicit,
+              info.insiders,
+              info.runningInsidersExe,
+              info.runningInsidersVer
+            );
+          } catch {}
         }
       }
     } catch {}
@@ -6201,6 +6260,26 @@ function rebuildBundleIfNeeded(opts = {}) {
       }
     }
     normalizedSelectors.excludeI18n += extra2401;
+  }
+  if (
+    typeof normalizedSelectors.excludeI18n === 'string' &&
+    normalizedSelectors.excludeI18n.trim() &&
+    !normalizedSelectors.excludeI18n.includes('custom-view-pane-title')
+  ) {
+    let extra2413 = '';
+    for (const tok of [
+      '[data-testid="custom-view-pane-title"]',
+      '[data-testid="plugin-view-title-bar-title"]',
+      '[data-testid="voice-picker-name"]',
+      '[data-testid="voice-settings-name"]',
+      '[data-testid="bottom-terminal-panel-title"]',
+      '[data-testid="url-security-host"]'
+    ]) {
+      if (!normalizedSelectors.excludeI18n.includes(tok)) {
+        extra2413 += `, ${tok}`;
+      }
+    }
+    normalizedSelectors.excludeI18n += extra2413;
   }
   if (
     typeof normalizedSelectors.excludeI18n === 'string' &&
