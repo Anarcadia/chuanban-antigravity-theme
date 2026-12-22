@@ -1,5 +1,16 @@
 # Changelog
 
+## [v6.3.20] - 2026-12-22 — Windows External Editor Detached Launch (#106 / PR #107), Antigravity `2.42.0` Slash Menu Single-Click Reliability (#108) & Built-in xterm Font + PTY Sync (#104 / #105)
+
+-   **Windows External Editor Detached Visible Launch (Fixes #106 by `@WangziQAQ`, Integrates & Hardens PR #107 by `@BalderSKY` · `core/daemon.mjs`)**:
+    -   Upgraded `launchSafeFileInDetectedEditor()` from `execFile(..., { windowsHide: true })` to detached `spawn(..., { env: cleanEnv, detached: true, stdio: 'ignore', windowsHide: false })` + `child.unref()` with an explicit Win32 `.exe` guard (preventing Node 22+ `CVE-2024-27980` synchronous `EINVAL`). Cold-started single-instance Electron editors such as VS Code now open visibly instead of lingering in `SW_HIDE` background state, and are decoupled from daemon restarts and 1 MB `maxBuffer` pipe limits.
+-   **Antigravity `2.42.0` Slash Menu Single-Click Reliability & Observer Removal (Fixes #108 by `@minhao4068-art` · `core/theme.css`, `core/runtime.js`)**:
+    -   Restored native single-line slash menu option geometry so mouse single-clicks on long-description Agent Skills always register on the first click in `2.42.0+`.
+    -   Removed the focused-composer `MutationObserver` and React Fiber traversal in favor of a zero-layout-impact delegated `mouseover` `title` tooltip for truncated items without native hover cards (`[data-hover-option-key]`), with automatic refresh and clean `native` / teardown reset.
+-   **Built-in xterm Terminal Font Sync, Double-`rAF` PTY Resize & Win32 Composer Fallback Order (Fixes #104 & Addresses #105 by `@necan` · `core/theme.css`, `core/runtime.js`)**:
+    -   Added `--terminal-font-family`, `--vscode-editor-font-family`, gated `.xterm[data-ag-xterm-font="1"] .xterm-rows`, and a zero-observer `@keyframes ag-xterm-probe` sentinel that syncs xterm `options.fontFamily` via `WeakMap` and nudges the host container across two `requestAnimationFrame` ticks (`calc(100% - 1px)`) so Blink `ResizeObserver` recalculates `cols × rows` and PTY dimensions with zero clipping and clean `native` restoration.
+    -   Reordered the Win32 composer monospace fallback stack so `'Cascadia Mono', Consolas, 'Microsoft YaHei UI', 'Microsoft YaHei'` precede `ui-monospace`, preventing CJK fallback to `SimSun` when `Sarasa Mono Slab SC` is absent.
+
 ## [v6.3.19] - 2026-12-19 — Antigravity `2.42.0` & `2.41.3` Dual-Platform Drift Closure, `nativeStorage` Strong-Contrast Sync, `Gemini Helium` Telemetry & Zero-WMI Win32 PEB Fallback
 
 -   **Electron `window.nativeStorage` Strong-Contrast & Light/Dark Surface Token Closure (`core/runtime.js`, `core/theme.css`, `install.mjs`)**:
