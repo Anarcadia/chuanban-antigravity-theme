@@ -868,7 +868,7 @@ function resolveActiveChannelEndpoints(channelMode = 'auto', userCfg = {}) {
 // ============================================================================
 // 2. 动态构建注入载荷（支持 core/ + user/ 实时合并与热更新签名）
 // ============================================================================
-const BASE_VERSION = '20261222-v6.3.20-en';
+const BASE_VERSION = '20261223-v6.3.21-en';
 let cachedBundleSig = '';
 let cachedInjectScript = '';
 let cachedIframeInjectScript = '';
@@ -6264,6 +6264,14 @@ function rebuildBundleIfNeeded(opts = {}) {
   if (
     typeof normalizedSelectors.excludeI18n === 'string' &&
     normalizedSelectors.excludeI18n.trim() &&
+    !normalizedSelectors.excludeI18n.includes('data-ag-base-theme-banner')
+  ) {
+    normalizedSelectors.excludeI18n +=
+      ', [data-ag-adv-theme-badge="1"], [data-ag-adv-theme-desc="1"], [data-ag-base-theme-banner="1"], [data-ag-usage-token-card="1"]';
+  }
+  if (
+    typeof normalizedSelectors.excludeI18n === 'string' &&
+    normalizedSelectors.excludeI18n.trim() &&
     !normalizedSelectors.excludeI18n.includes('credential-host-chips')
   ) {
     normalizedSelectors.excludeI18n +=
@@ -6382,6 +6390,13 @@ function rebuildBundleIfNeeded(opts = {}) {
       }
     }
     normalizedSelectors.excludeI18n += extra2420;
+  }
+  if (
+    typeof normalizedSelectors.excludeI18n === 'string' &&
+    normalizedSelectors.excludeI18n.trim() &&
+    !normalizedSelectors.excludeI18n.includes('csv-scroll-viewport')
+  ) {
+    normalizedSelectors.excludeI18n += ', [data-testid="csv-scroll-viewport"]';
   }
   if (
     typeof normalizedSelectors.excludeI18n === 'string' &&

@@ -296,7 +296,8 @@ function resolveDefaultTargetDir() {
 // ============================================================================
 // 1. 生成与校验 core/manifest.json 及 dist/ 发行包
 // ============================================================================
-const BUNDLED_OFFICIAL_PLUGINS = ['chuanban-antigravity-themes', 'chuanban-token-analytics'];
+const BUNDLED_OFFICIAL_PLUGINS = ['chuanban-token-analytics'];
+const RETIRED_OFFICIAL_PLUGINS = ['chuanban-antigravity-themes'];
 
 function buildManifest(baseDir = __dirname) {
   const coreDir = path.join(baseDir, 'core');
@@ -313,7 +314,7 @@ function buildManifest(baseDir = __dirname) {
       bytes: stat.size
     };
   }
-  const targetVersion = '6.3.20';
+  const targetVersion = '6.3.21';
   const daemonSrc = fs.readFileSync(path.join(coreDir, 'daemon.mjs'), 'utf8');
   const escapedTargetVer = targetVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!new RegExp(`-v${escapedTargetVer}(?:-en)?['"]`).test(daemonSrc)) {
@@ -2107,6 +2108,13 @@ async function inspectLiveWindow(portFileOrEnv, fallbackPort = 9222) {
                   pillCount: pills.length,
                   pillText: primaryPill ? (primaryPill.textContent || null) : null,
                   bridgeMode: window.__ag_v620_bridge_state ? (window.__ag_v620_bridge_state.mode || null) : null,
+                  hostNativeLocale: (document.documentElement && document.documentElement.lang) || null,
+                  domI18nSuspendedForNative: Boolean(
+                    window.__ag_i18n_dom_scanning_active === false &&
+                      document.documentElement &&
+                      document.documentElement.lang &&
+                      !/^en(?:-|$)/i.test(document.documentElement.lang)
+                  ),
                   hostPluginThemeCachePresent: Boolean(
                     (window.__ag_native_storage_mirror && window.__ag_native_storage_mirror['jetski.pluginThemePresetCache.v1']) ||
                     (typeof localStorage !== 'undefined' && typeof Storage !== 'undefined' && Storage.prototype.getItem.call(localStorage, 'jetski.pluginThemePresetCache.v1')) ||
@@ -3098,6 +3106,12 @@ function buildDoctorI18nSection(targetDir, integrity, live, isCustomSandboxTarge
     observerActive,
     liveDictCount,
     uiLang,
+    hostNativeLocale: (st && st.hostNativeLocale) || 'en',
+    engineMode: isEnglishEdition
+      ? 'none'
+      : st && st.domI18nSuspendedForNative
+        ? 'official-native-bridged'
+        : 'patch-dom-observer',
     status,
     warning,
     remediation
@@ -3628,8 +3642,37 @@ function syncBundledOfficialPlugins(
       }
     }
   }
+  for (const retiredName of RETIRED_OFFICIAL_PLUGINS) {
+    const retiredTargetDir = path.join(targetPluginsRoot, retiredName);
+    try {
+      if (fs.existsSync(retiredTargetDir)) {
+        const meta = readPluginJsonSafe(retiredTargetDir);
+        if (!meta || meta.name === retiredName) {
+          removeDirSafe(retiredTargetDir);
+        }
+      }
+    } catch {}
+  }
 
   const effectiveSourceRoot = fs.existsSync(targetPluginsRoot) ? targetPluginsRoot : srcPluginsRoot;
+  if (deployToHostConfig) {
+    for (const retiredName of RETIRED_OFFICIAL_PLUGINS) {
+      const retiredHostDest = path.join(hostPluginsRoot, retiredName);
+      try {
+        const st = fs.lstatSync(retiredHostDest);
+        if (st.isSymbolicLink()) {
+          fs.unlinkSync(retiredHostDest);
+          removed.push(retiredName);
+        } else if (st.isDirectory()) {
+          const meta = readPluginJsonSafe(retiredHostDest);
+          if (!meta || meta.name === retiredName) {
+            removeDirSafe(retiredHostDest);
+            removed.push(retiredName);
+          }
+        }
+      } catch {}
+    }
+  }
   if (deployToHostConfig && fs.existsSync(effectiveSourceRoot)) {
     fs.mkdirSync(hostPluginsRoot, { recursive: true });
     for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
@@ -3674,7 +3717,7 @@ function syncBundledOfficialPlugins(
 function removeBundledOfficialPlugins() {
   const hostPluginsRoot = resolveHostPluginsDir();
   const removed = [];
-  for (const pluginName of BUNDLED_OFFICIAL_PLUGINS) {
+  for (const pluginName of [...BUNDLED_OFFICIAL_PLUGINS, ...RETIRED_OFFICIAL_PLUGINS]) {
     const hostDest = path.join(hostPluginsRoot, pluginName);
     try {
       const st = fs.lstatSync(hostDest);
@@ -3867,36 +3910,34 @@ function inspectBundledOfficialPlugins(targetInstallDir, live = null) {
       hostPath: hostMeta ? hostDir : null
     };
   }
-  const themesPlugin = items['chuanban-antigravity-themes'];
+  const legacyThemeHostDir = path.join(hostPluginsRoot, 'chuanban-antigravity-themes');
+  const legacyThemePluginCleaned = !readPluginJsonSafe(legacyThemeHostDir);
   let themeDelivery;
-  if (!themesPlugin || !themesPlugin.hostInstalled) {
+  if (!live || !live.reachable || !live.state) {
     themeDelivery = {
-      status: 'not_installed',
-      hostFeatureGateOpen: null,
+      architecture: 'two-tier-decoupled',
+      legacyThemePluginCleaned,
+      status: 'ready_window_offline',
       activeChannel: null,
-      note: 'Official theme plugin is not yet staged in host plugins directory; run node install.mjs install.'
+      note: legacyThemePluginCleaned
+        ? 'Two-tier theme architecture ready (Chuanban Advanced Themes run via the top-bar full-stack engine; official Preset dropdown is reserved exclusively for built-in base presets & /theme custom wallpapers). No live window attached.'
+        : 'Legacy chuanban-antigravity-themes host plugin directory detected; run node install.mjs install to clean it so the official Preset dropdown stays uncluttered.'
     };
-  } else if (!live || !live.reachable || !live.state) {
+  } else if (live.state.preset === 'native' || live.state.bridgeMode === 'native') {
     themeDelivery = {
-      status: 'staged_window_offline',
-      hostFeatureGateOpen: null,
-      activeChannel: null,
-      note: '8 official theme presets staged; no live window attached yet to probe host enable-plugin-themes feature gate.'
-    };
-  } else if (live.state.bridgeMode === 'yield' || live.state.hostPluginThemeCachePresent === true) {
-    themeDelivery = {
-      status: 'official_plugin_active',
-      hostFeatureGateOpen: true,
-      activeChannel: 'official-plugin-yield',
-      note: 'Host enable-plugin-themes feature gate is open; official native theme plugin is active (CDP Bridge yielded).'
+      architecture: 'two-tier-decoupled',
+      legacyThemePluginCleaned,
+      status: 'official_base_theme_active',
+      activeChannel: 'official-base-passthrough',
+      note: 'Active in Antigravity Base Theme mode: colors & wallpapers are managed natively by official Preset & /theme custom plugins (Chuanban context menus, IDE bridge & quota telemetry remain active).'
     };
   } else {
     themeDelivery = {
-      status: 'staged_gated_by_host_using_cdp_bridge',
-      hostFeatureGateOpen: false,
-      activeChannel:
-        live.state.preset === 'native' || live.state.bridgeMode === 'native' ? 'native-passthrough' : 'cdp-bridge',
-      note: '8 official theme presets staged; host enable-plugin-themes cloud feature gate is currently off (native dropdown hiding plugin themes is expected), and themes are actively delivered via CDP Bridge.'
+      architecture: 'two-tier-decoupled',
+      legacyThemePluginCleaned,
+      status: 'advanced_theme_active',
+      activeChannel: 'cdp-advanced-engine',
+      note: 'Active in Chuanban Advanced Theme mode (editorial typography, 6-step recessed spatial surfaces, wax-seal composer & warm-paper palette); official Preset dropdown is cleanly decoupled for base presets & /theme wallpapers.'
     };
   }
   return {

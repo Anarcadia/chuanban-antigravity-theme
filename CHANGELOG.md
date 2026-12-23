@@ -1,5 +1,13 @@
 # Changelog
 
+## [v6.3.21] - 2026-12-23 — Antigravity `2.43.0` Compatibility, Two-Tier Advanced vs Base Theme Architecture & `Settings > Agent > Usage` Integration
+
+-   **Two-Tier Decoupled Theme Architecture (`Advanced Theme` vs `Official Base Theme / /theme` · `core/runtime.js`, `core/theme.css`, `install.mjs`)**:
+    -   Retired host-installed `chuanban-antigravity-themes` (`RETIRED_OFFICIAL_PLUGINS`) and automatically cleaned legacy copies in `~/.gemini/config/plugins/` on upgrade so Antigravity `2.43.0`'s official `Settings > Appearance > Preset` dropdown stays cleanly reserved for built-in base presets and user `/theme` custom wallpaper themes, while Chuanban's Advanced Themes (editorial typography, 6-step recessed spatial surfaces, wax-seal composer) run exclusively through the top 7-slot switcher.
+    -   Added clear `Advanced` vs `Antigravity Base Theme` dynamic badge & UI guidance in `Settings > Appearance`, isolated non-Chuanban base wallpapers while an Advanced Theme is active to prevent contrast bleed, aligned `2.43.0` `title-menu-bar` `--menu-border` and `[data-testid="csv-file-viewer"]` context-menu pass-through, and automatically switched to `Antigravity Base Theme` whenever the user actively selects an official `Preset` or edits base color pickers in Settings.
+-   **Antigravity `2.43.0` Split `Usage` Screen Routing & Embedded Token Analytics Card (`core/runtime.js`)**:
+    -   Updated the Sidebar Quota Card footer action (`Usage` on `2.43.0+`, falling back to `Models & Usage` on `<= 2.42.0`) to navigate directly to the new `settings-nav-item-Usage` screen, connected its `Token Stats` button to `__ag_open_token_analytics_sidecar`, and mounted a native-styled `Local Token Analytics Dashboard ↗` shortcut card at the bottom of `Settings > Agent > Usage`.
+
 ## [v6.3.20] - 2026-12-22 — Windows External Editor Detached Launch (#106 / PR #107), Antigravity `2.42.0` Slash Menu Single-Click Reliability (#108) & Built-in xterm Font + PTY Sync (#104 / #105)
 
 -   **Windows External Editor Detached Visible Launch (Fixes #106 by `@WangziQAQ`, Integrates & Hardens PR #107 by `@BalderSKY` · `core/daemon.mjs`)**:
