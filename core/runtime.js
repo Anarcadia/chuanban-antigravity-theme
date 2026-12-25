@@ -254,6 +254,8 @@
       i18nPolishDesc: '采用船板汉化精校术语词库，适用于对官方翻译不满的用户（支持 user/ 自定义词库）',
       i18nPolishInactiveSuffix: ' · 当前为英文界面，上方切至简体中文后生效',
       i18nPolishCustomBadge: '已加载 {n} 条自定义',
+      i18nPolishParseErrBadge: '词库语法有误（暂保上一版）',
+      i18nPolishSkippedSuffix: '（另有 {n} 条因缺失占位符被安全跳过）',
       i18nEditDictBtn: '编辑词库 ↗',
       i18nEditDictOpenedBtn: '已打开 ✓',
       i18nEditDictTip:
@@ -348,6 +350,8 @@
       i18nPolishDesc: '公式の中国語翻訳に不満がある方向けの精校用語辞書（user/ カスタム辞書対応）',
       i18nPolishInactiveSuffix: ' · 簡体字中国語選択時のみ有効',
       i18nPolishCustomBadge: 'カスタム {n} 件',
+      i18nPolishParseErrBadge: 'JSON構文エラー（前版維持中）',
+      i18nPolishSkippedSuffix: '（変数欠落 {n} 件スキップ）',
       i18nEditDictBtn: '辞書を編集 ↗',
       i18nEditDictOpenedBtn: '開きました ✓',
       i18nEditDictTip: 'user/i18n.override.json をエディタで開きます（保存後約 2.5 秒で自動反映）'
@@ -441,6 +445,8 @@
       "Uses Chuanban's curated terminology dictionary for users unsatisfied with stock Chinese translations (supports user/ custom dictionary)",
     i18nPolishInactiveSuffix: ' · Active when UI language above is set to Simplified Chinese',
     i18nPolishCustomBadge: '{n} custom rule(s)',
+    i18nPolishParseErrBadge: 'JSON Syntax Error (keeping last valid)',
+    i18nPolishSkippedSuffix: ' ({n} skipped due to missing placeholder)',
     i18nEditDictBtn: 'Edit Dict ↗',
     i18nEditDictOpenedBtn: 'Opened ✓',
     i18nEditDictTip:
@@ -505,13 +511,14 @@
     return true;
   }
 
+  const OFFICIAL_LANG_CACHE_VER = String(window.__APP_CONFIG__?.appVersion || '2.43');
   function setOfficialLanguageSwitchDetected(detected) {
     const boolVal = Boolean(detected);
     if (window.__ag_official_lang_switch_present === boolVal) return;
     window.__ag_official_lang_switch_present = boolVal;
     try {
       if (typeof localStorage !== 'undefined' && typeof Storage !== 'undefined') {
-        if (boolVal) Storage.prototype.setItem.call(localStorage, 'ag-official-lang-ui', '1');
+        if (boolVal) Storage.prototype.setItem.call(localStorage, 'ag-official-lang-ui', OFFICIAL_LANG_CACHE_VER);
         else Storage.prototype.removeItem.call(localStorage, 'ag-official-lang-ui');
       }
     } catch (e) {}
@@ -555,7 +562,7 @@
         hasHostOfficialI18nEngine() &&
         typeof localStorage !== 'undefined' &&
         typeof Storage !== 'undefined' &&
-        Storage.prototype.getItem.call(localStorage, 'ag-official-lang-ui') === '1'
+        Storage.prototype.getItem.call(localStorage, 'ag-official-lang-ui') === OFFICIAL_LANG_CACHE_VER
       ) {
         window.__ag_official_lang_switch_present = true;
         return true;
@@ -597,8 +604,36 @@
     return (!HAS_LOCALE_PACK && !isHostNativeChineseLocale()) || window.__ag_runtime_ui_lang === 'en';
   }
 
+  let cachedPolishedSelfStringsKey = '';
+  let cachedPolishedSelfStringsObj = null;
+  function applyUserCustomPolishToSelfObject(obj, fn) {
+    if (!obj || typeof obj !== 'object') return obj;
+    const out = Array.isArray(obj) ? [] : {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (typeof v === 'string') out[k] = fn(v);
+      else if (v && typeof v === 'object') out[k] = applyUserCustomPolishToSelfObject(v, fn);
+      else out[k] = v;
+    }
+    return out;
+  }
+
   function getSelfUiStrings() {
-    return isUiEnglish() ? EN_UI_STRINGS : LOCALE_META[INSTALLED_LOCALE] || LOCALE_META['zh-CN'];
+    if (isUiEnglish()) return EN_UI_STRINGS;
+    const base = LOCALE_META[INSTALLED_LOCALE] || LOCALE_META['zh-CN'];
+    if (
+      INSTALLED_LOCALE === 'zh-CN' &&
+      isI18nPolishEnabled() &&
+      Number(I18N_CUSTOM_SLOT?.customEntryCount) > 0 &&
+      typeof window.__ag_polish_self_ui_str === 'function'
+    ) {
+      const cacheKey = `${PATCH_VERSION}:${window.__ag_i18n_render_epoch || 0}`;
+      if (cachedPolishedSelfStringsKey !== cacheKey || !cachedPolishedSelfStringsObj) {
+        cachedPolishedSelfStringsKey = cacheKey;
+        cachedPolishedSelfStringsObj = applyUserCustomPolishToSelfObject(base, window.__ag_polish_self_ui_str);
+      }
+      return cachedPolishedSelfStringsObj;
+    }
+    return base;
   }
 
   if (ENABLED && document.documentElement) {
@@ -2525,10 +2560,13 @@
             if (bridgeStorageDisposed) return;
             const prevSnapshot = Object.assign(Object.create(null), mirror);
             const userPickedOfficialBase = didUserChangeOfficialBasePreset(changes, prevSnapshot);
-            const hostLocaleChanged = Boolean(changes && Object.prototype.hasOwnProperty.call(changes, 'agy.locale'));
+            const hostLocaleChanged = Boolean(
+              changes &&
+                Object.prototype.hasOwnProperty.call(changes, 'agy.locale') &&
+                String(changes['agy.locale'] ?? '') !== String(prevSnapshot['agy.locale'] ?? '')
+            );
             const changed = applyNativeStorageBatch(changes);
             if (hostLocaleChanged) {
-              setOfficialLanguageSwitchDetected(true);
               setTimeout(() => {
                 if (typeof window.__ag_apply_i18n_dom_state === 'function') {
                   window.__ag_apply_i18n_dom_state();
@@ -6145,7 +6183,10 @@
 
       const polishOn = isI18nPolishEnabled();
       const zhSimpActive = isEffectiveSimplifiedChinese();
-      const customRuleCount = Number(window.__ag_i18n_custom_slot?.customEntryCount) || 0;
+      const slotInfo = window.__ag_i18n_custom_slot || {};
+      const customRuleCount = Number(slotInfo.customEntryCount) || 0;
+      const parseErrors = Array.isArray(slotInfo.parseErrors) ? slotInfo.parseErrors : [];
+      const skippedCount = Number(window.__ag_catalog_overlay_state?.skippedInvalidCount) || 0;
       const wantPolishDesc =
         (uiStr.i18nPolishDesc || '') + (!zhSimpActive && uiStr.i18nPolishInactiveSuffix ? uiStr.i18nPolishInactiveSuffix : '');
       const polishRows = document.querySelectorAll('[data-ag-i18n-polish-row="1"]');
@@ -6157,12 +6198,28 @@
         }
         const badge = row.querySelector('[data-ag-i18n-custom-badge="1"]');
         if (badge) {
-          if (customRuleCount > 0 && uiStr.i18nPolishCustomBadge) {
-            const wantBadge = uiStr.i18nPolishCustomBadge.replace('{n}', String(customRuleCount));
-            if (badge.textContent !== wantBadge) badge.textContent = wantBadge;
+          if (parseErrors.length > 0 && uiStr.i18nPolishParseErrBadge) {
+            const wantErr = uiStr.i18nPolishParseErrBadge;
+            if (badge.textContent !== wantErr) badge.textContent = wantErr;
+            badge.className = 'ag-tier-badge ag-tier-badge--warn';
+            badge.setAttribute(
+              'data-ag-badge-tip',
+              parseErrors.map((e) => `${e.file}: ${e.message}`).join(' | ')
+            );
             if (badge.hasAttribute('hidden')) badge.removeAttribute('hidden');
-          } else if (!badge.hasAttribute('hidden')) {
-            badge.setAttribute('hidden', '');
+          } else if (customRuleCount > 0 && uiStr.i18nPolishCustomBadge) {
+            const wantBadge =
+              uiStr.i18nPolishCustomBadge.replace('{n}', String(customRuleCount)) +
+              (skippedCount > 0 && uiStr.i18nPolishSkippedSuffix
+                ? uiStr.i18nPolishSkippedSuffix.replace('{n}', String(skippedCount))
+                : '');
+            if (badge.textContent !== wantBadge) badge.textContent = wantBadge;
+            badge.className = 'ag-tier-badge ag-tier-badge--active';
+            badge.removeAttribute('data-ag-badge-tip');
+            if (badge.hasAttribute('hidden')) badge.removeAttribute('hidden');
+          } else {
+            badge.removeAttribute('data-ag-badge-tip');
+            if (!badge.hasAttribute('hidden')) badge.setAttribute('hidden', '');
           }
         }
         const desc = row.querySelector('[data-ag-i18n-polish-desc="1"]');
@@ -6967,10 +7024,15 @@
 
         // 「自定义汉化优化」独立增强行（默认开启）+ 一键打开 Vibe Coding 自定义词库槽按钮
         if (pluginBox && !pluginBox.querySelector('[data-ag-i18n-polish-row="1"]')) {
+          if (typeof window.__ag_ensure_official_catalogs_loaded === 'function') {
+            window.__ag_ensure_official_catalogs_loaded();
+          }
           const uiStr = getSelfUiStrings();
           const polishInit = isI18nPolishEnabled();
           const zhSimpNow = isEffectiveSimplifiedChinese();
-          const customCount = Number(window.__ag_i18n_custom_slot?.customEntryCount) || 0;
+          const slotInit = window.__ag_i18n_custom_slot || {};
+          const customCount = Number(slotInit.customEntryCount) || 0;
+          const initParseErrors = Array.isArray(slotInit.parseErrors) ? slotInit.parseErrors : [];
 
           const polishRow = document.createElement('div');
           polishRow.setAttribute('data-ag-i18n-polish-row', '1');
@@ -6988,12 +7050,25 @@
 
           const pBadge = document.createElement('span');
           pBadge.setAttribute('data-ag-i18n-custom-badge', '1');
-          pBadge.className = 'ag-tier-badge ag-tier-badge--active';
-          if (customCount > 0 && uiStr.i18nPolishCustomBadge) {
+          if (initParseErrors.length > 0 && uiStr.i18nPolishParseErrBadge) {
+            pBadge.className = 'ag-tier-badge ag-tier-badge--warn';
+            pBadge.textContent = uiStr.i18nPolishParseErrBadge;
+            pBadge.setAttribute(
+              'data-ag-badge-tip',
+              initParseErrors.map((e) => `${e.file}: ${e.message}`).join(' | ')
+            );
+          } else if (customCount > 0 && uiStr.i18nPolishCustomBadge) {
+            pBadge.className = 'ag-tier-badge ag-tier-badge--active';
             pBadge.textContent = uiStr.i18nPolishCustomBadge.replace('{n}', String(customCount));
           } else {
+            pBadge.className = 'ag-tier-badge ag-tier-badge--active';
             pBadge.setAttribute('hidden', '');
           }
+          pBadge.addEventListener('mouseenter', () => {
+            const errTip = pBadge.getAttribute('data-ag-badge-tip');
+            if (errTip) scheduleThemeBtnTooltip(pBadge, errTip, false);
+          });
+          pBadge.addEventListener('mouseleave', hideThemeBtnTooltip);
           pHead.appendChild(pBadge);
 
           const pDesc = document.createElement('span');
@@ -7025,7 +7100,10 @@
             ev.preventDefault();
             ev.stopPropagation();
             hideThemeBtnTooltip(false);
-            if (typeof window.__agOpenCustomI18n === 'function') {
+            const nowTs = Date.now();
+            if (editBtn.__ag_last_click && nowTs - editBtn.__ag_last_click < 260) return;
+            editBtn.__ag_last_click = nowTs;
+            if (!boot.safeMode && typeof window.__agOpenCustomI18n === 'function') {
               try {
                 window.__agOpenCustomI18n('override');
                 editBtn.__ag_flash_open = true;
