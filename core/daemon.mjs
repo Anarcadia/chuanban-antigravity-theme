@@ -3731,10 +3731,10 @@ const DEFAULT_VIBE_USER_THEME_TEMPLATE_JSONC = `// =============================
 //
 // How to create & activate a custom sub-theme (or Vibe-Code one with AI):
 //   1. Duplicate & rename this file WITHOUT the leading "_" (e.g. "my-paper-light.jsonc").
-//      (Files starting with "_" are templates and ignored by the loader.)
-//   2. In ../config.json, set "preset": "my-sample-light" (or "darkPreset" for dark themes)
-//      and save -> hot-reloads in <1s! (Plugins may also call ctx.setLightPreset / ctx.setDarkPreset.)
-//   3. Click any top-bar classic icon in Settings > Appearance anytime to switch back.
+//      (Files starting with "_" are templates and hidden from UI by default.)
+//   2. Save -> hot-reloads in <1s! Open Settings > Appearance and select your theme from the
+//      newly surfaced "Custom Theme" dropdown (or set "preset" / "darkPreset" in ../config.json).
+//   3. Click any top-bar classic icon or pick "Off" in the dropdown anytime to switch back.
 //   4. Optional L2 companion CSS: drop a matching "my-paper-light.css" beside it;
 //      it activates ONLY while that theme is selected and unloads with zero residual!
 // ============================================================================
