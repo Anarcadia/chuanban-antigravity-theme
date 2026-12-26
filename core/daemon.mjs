@@ -3085,6 +3085,12 @@ const MAX_USER_WALLPAPER_RASTER_BYTES = 2 * 1024 * 1024;
 const MAX_USER_WALLPAPER_TOTAL_BYTES = 6 * 1024 * 1024;
 
 const RESERVED_BUILTIN_THEME_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'tostring',
+  'valueof',
+  'hasownproperty',
   'native',
   'stock',
   'original',
@@ -3115,8 +3121,11 @@ const RESERVED_BUILTIN_THEME_KEYS = new Set([
   '莫兰迪宣纸矿灰',
   '素绢浅雾',
   '敦煌古壁',
+  '暖岩矿彩',
   'onyx',
+  'deep-slate',
   'claude-warm',
+  'warm-night',
   'warm-paper-night',
   'claude-night',
   '暖炭',
@@ -3265,7 +3274,7 @@ function normalizeSafeCssColorToken(val) {
   if (typeof val !== 'string') return null;
   const s = val.trim();
   if (!s || s.length > 96) return null;
-  if (/[;{}<>\\\r\n]|url\s*\(|@import|expression\s*\(/i.test(s)) return null;
+  if (/[;{}<>\\\r\n]|\/\*|\*\/|url\s*\(|@import|expression\s*\(/i.test(s)) return null;
   if (/^#[0-9a-fA-F]{3,4}$/.test(s)) {
     return (
       '#' +
@@ -3288,8 +3297,24 @@ function normalizeSafeCssShadowToken(val) {
   if (typeof val !== 'string') return null;
   const s = val.trim();
   if (!s || s.length > 180) return null;
-  if (/[;{}<>\\\r\n]|url\s*\(|@import|expression\s*\(/i.test(s)) return null;
+  if (/[;{}<>\\\r\n]|\/\*|\*\/|url\s*\(|@import|expression\s*\(/i.test(s)) return null;
   return s;
+}
+
+function sanitizeScopedThemeCss(rawCss) {
+  if (typeof rawCss !== 'string' || !rawCss.trim()) return '';
+  let cleaned = rawCss
+    .replace(/^\uFEFF/, '')
+    .replace(/<\/style/gi, '<\\/style')
+    .replace(
+      /\/\*[\s\S]*?\*\/|@import\b[^;\r\n]*;?|url\(\s*(['"]?)(?!\s*data:image\/)[^)'"]*\1\s*\)/gi,
+      (m) => (m.startsWith('/*') ? m : m.slice(0, 3).toLowerCase() === 'url' ? 'none' : '')
+    );
+  const lastOpen = cleaned.lastIndexOf('/*');
+  if (lastOpen !== -1 && cleaned.indexOf('*/', lastOpen + 2) === -1) {
+    cleaned += ' */';
+  }
+  return cleaned;
 }
 
 function mixHex6Srgb(hexA, pctA, hexB) {
@@ -3416,13 +3441,16 @@ function resolveUserThemeWallpaperAsset(themesRealDir, themeId, surfaceKey, rawW
     }
     wpState.totalBytes += st.size;
     const namespacedKey = `user:${themeId}:${relCheck.replace(/\\/g, '/')}`;
+    const dataUri = `data:${mime};base64,${buf.toString('base64')}`;
+    const digest = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12);
     if (!wpState.wallpaperDataUris[namespacedKey]) {
-      wpState.wallpaperDataUris[namespacedKey] = `data:${mime};base64,${buf.toString('base64')}`;
+      wpState.wallpaperDataUris[namespacedKey] = dataUri;
+      wpState.wallpaperDigests[namespacedKey] = digest;
     }
     const rawOpacity = Number(rawWp.opacity);
     const opacity = Number.isFinite(rawOpacity) && rawOpacity > 0 && rawOpacity <= 1 ? rawOpacity : 1;
     const rendering = rawWp.rendering === 'pixelated' ? 'pixelated' : 'auto';
-    return { src: namespacedKey, opacity, rendering };
+    return { src: namespacedKey, opacity, rendering, _dataUri: dataUri, _digest: digest, _bytes: st.size };
   } catch (err) {
     parseErrors.push({ file: displayFile, message: `Wallpaper error (${relSrc}): ${String(err?.message || err).slice(0, 100)}` });
     return null;
@@ -3446,7 +3474,7 @@ function readCompanionUserThemeCss(themesRealDir, stem, themeId, parseErrors) {
         parseErrors.push({ file: `themes/${cand.name}`, message: 'Companion CSS exceeds 128KB limit' });
         return '';
       }
-      return fs.readFileSync(realCss, 'utf8').replace(/^\uFEFF/, '').replace(/<\/style/gi, '<\\/style');
+      return sanitizeScopedThemeCss(fs.readFileSync(realCss, 'utf8'));
     } catch (err) {
       parseErrors.push({ file: `themes/${cand.name}`, message: String(err?.message || 'css_read_failed').slice(0, 120) });
     }
@@ -3455,19 +3483,42 @@ function readCompanionUserThemeCss(themesRealDir, stem, themeId, parseErrors) {
 }
 
 function parseAndDeriveSingleUserThemeFile(fullJsonPath, stem, displayFile, themesRealDir, seenIds, parseErrors, wpState) {
+  const restoreLkgIfUnique = () => {
+    const rec = lastKnownGoodUserThemeFiles.get(fullJsonPath);
+    if (!rec || !rec.themeObj) return null;
+    if (seenIds.has(rec.themeObj.id)) {
+      parseErrors.push({
+        file: displayFile,
+        message: `Duplicate theme id "${rec.themeObj.id}" (LKG skipped)`
+      });
+      return null;
+    }
+    seenIds.add(rec.themeObj.id);
+    if (Array.isArray(rec.wallpaperEntries)) {
+      for (const [k, uri, dig, byteLen] of rec.wallpaperEntries) {
+        if (!wpState.wallpaperDataUris[k] && wpState.totalBytes + byteLen <= MAX_USER_WALLPAPER_TOTAL_BYTES) {
+          wpState.totalBytes += byteLen;
+          wpState.wallpaperDataUris[k] = uri;
+          wpState.wallpaperDigests[k] = dig;
+        }
+      }
+    }
+    return rec.themeObj;
+  };
+
   let rawText = '';
   try {
     rawText = fs.readFileSync(fullJsonPath, 'utf8').replace(/^\uFEFF/, '');
   } catch (err) {
     parseErrors.push({ file: displayFile, message: String(err?.message || 'read_failed').slice(0, 140) });
-    return lastKnownGoodUserThemeFiles.get(fullJsonPath) || null;
+    return restoreLkgIfUnique();
   }
 
   if (!rawText.trim()) {
     const prev = lastKnownGoodUserThemeFiles.get(fullJsonPath);
-    if (prev && !transientEmptyUserThemeFiles.has(fullJsonPath)) {
+    if (prev && prev.themeObj && !transientEmptyUserThemeFiles.has(fullJsonPath)) {
       transientEmptyUserThemeFiles.add(fullJsonPath);
-      return prev;
+      return restoreLkgIfUnique();
     }
     transientEmptyUserThemeFiles.delete(fullJsonPath);
     lastKnownGoodUserThemeFiles.delete(fullJsonPath);
@@ -3480,12 +3531,12 @@ function parseAndDeriveSingleUserThemeFile(fullJsonPath, stem, displayFile, them
     parsed = JSON.parse(stripJsoncToJson(rawText));
   } catch (err) {
     parseErrors.push({ file: displayFile, message: String(err?.message || 'invalid_jsonc').slice(0, 140) });
-    return lastKnownGoodUserThemeFiles.get(fullJsonPath) || null;
+    return restoreLkgIfUnique();
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     parseErrors.push({ file: displayFile, message: 'Theme root must be a JSON object {...}' });
-    return lastKnownGoodUserThemeFiles.get(fullJsonPath) || null;
+    return restoreLkgIfUnique();
   }
 
   const fallbackStemId = stem
@@ -3499,7 +3550,7 @@ function parseAndDeriveSingleUserThemeFile(fullJsonPath, stem, displayFile, them
       file: displayFile,
       message: `Invalid theme "id" (${JSON.stringify(rawId)}): use 2-64 lowercase [a-z0-9-_]`
     });
-    return lastKnownGoodUserThemeFiles.get(fullJsonPath) || null;
+    return restoreLkgIfUnique();
   }
   if (RESERVED_BUILTIN_THEME_KEYS.has(rawId)) {
     parseErrors.push({
@@ -3525,7 +3576,7 @@ function parseAndDeriveSingleUserThemeFile(fullJsonPath, stem, displayFile, them
       file: displayFile,
       message: 'Missing or invalid core hex seeds ("seeds.background", "seeds.foreground", "seeds.primary" must be #RGB or #RRGGBB)'
     });
-    return lastKnownGoodUserThemeFiles.get(fullJsonPath) || null;
+    return restoreLkgIfUnique();
   }
 
   const primaryFg = normalizeOpaqueHex6(rawSeeds.primaryForeground) || pickHighContrastFgForBg(primary);
@@ -3615,26 +3666,34 @@ function parseAndDeriveSingleUserThemeFile(fullJsonPath, stem, displayFile, them
   }
 
   const wallpapers = {};
+  const lkgWallpaperEntries = [];
   if (parsed.wallpapers && typeof parsed.wallpapers === 'object') {
-    for (const wk of ['chat', 'home']) {
-      if (parsed.wallpapers[wk]) {
-        const resolvedWp = resolveUserThemeWallpaperAsset(
-          themesRealDir,
-          rawId,
-          wk,
-          parsed.wallpapers[wk],
-          parseErrors,
-          displayFile,
-          wpState
-        );
-        if (resolvedWp) wallpapers[wk] = resolvedWp;
+    if (parsed.wallpapers.home && typeof parsed.wallpapers.home.src === 'string') {
+      const hSrc = parsed.wallpapers.home.src.trim();
+      if (hSrc && (/^https?:|^data:|^file:/i.test(hSrc) || path.isAbsolute(hSrc) || hSrc.split(/[\\/]/).includes('..'))) {
+        parseErrors.push({ file: displayFile, message: `Wallpaper path escapes user/themes/: ${hSrc}` });
+      }
+    }
+    if (parsed.wallpapers.chat) {
+      const resolvedWp = resolveUserThemeWallpaperAsset(
+        themesRealDir,
+        rawId,
+        'chat',
+        parsed.wallpapers.chat,
+        parseErrors,
+        displayFile,
+        wpState
+      );
+      if (resolvedWp) {
+        wallpapers.chat = { src: resolvedWp.src, opacity: resolvedWp.opacity, rendering: resolvedWp.rendering };
+        lkgWallpaperEntries.push([resolvedWp.src, resolvedWp._dataUri, resolvedWp._digest, resolvedWp._bytes]);
       }
     }
   }
 
   const inlineCss =
     typeof rawExt.customCss === 'string' && rawExt.customCss.trim()
-      ? rawExt.customCss.replace(/<\/style/gi, '<\\/style').slice(0, MAX_USER_THEME_CSS_BYTES)
+      ? sanitizeScopedThemeCss(rawExt.customCss).slice(0, MAX_USER_THEME_CSS_BYTES)
       : '';
   const fileCss = readCompanionUserThemeCss(themesRealDir, stem, rawId, parseErrors);
   const combinedScopedCss = [inlineCss, fileCss].filter(Boolean).join('\n');
@@ -3663,14 +3722,14 @@ function parseAndDeriveSingleUserThemeFile(fullJsonPath, stem, displayFile, them
   };
 
   seenIds.add(rawId);
-  lastKnownGoodUserThemeFiles.set(fullJsonPath, themeObj);
+  lastKnownGoodUserThemeFiles.set(fullJsonPath, { themeObj, wallpaperEntries: lkgWallpaperEntries });
   return themeObj;
 }
 
 function loadUserThemesSlot() {
   const themes = [];
   const parseErrors = [];
-  const wpState = { totalBytes: 0, wallpaperDataUris: {} };
+  const wpState = { totalBytes: 0, wallpaperDataUris: {}, wallpaperDigests: {} };
   const activeJsonPaths = new Set();
   const seenIds = new Set();
   const nextLightMap = new Map();
@@ -3682,13 +3741,29 @@ function loadUserThemesSlot() {
       const themesRealDir = fs.realpathSync(themesDir);
       const files = fs
         .readdirSync(themesRealDir, { withFileTypes: true })
-        .filter((e) => e.isFile() && !e.name.startsWith('.') && !e.name.startsWith('_') && /\.jsonc?$/i.test(e.name))
+        .filter(
+          (e) =>
+            (e.isFile() || e.isSymbolicLink()) &&
+            !e.name.startsWith('.') &&
+            !e.name.startsWith('_') &&
+            /\.jsonc?$/i.test(e.name)
+        )
         .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-        .slice(0, MAX_USER_THEMES);
+        .slice(0, 128);
 
       for (const ent of files) {
-        const fullPath = path.join(themesRealDir, ent.name);
+        if (themes.length >= MAX_USER_THEMES) break;
+        const candidatePath = path.join(themesRealDir, ent.name);
         try {
+          const fullPath = fs.realpathSync(candidatePath);
+          const relJson = path.relative(themesRealDir, fullPath);
+          if (!relJson || relJson.startsWith('..') || path.isAbsolute(relJson)) {
+            parseErrors.push({
+              file: `themes/${ent.name}`,
+              message: 'Symlinked theme JSON escapes user/themes/ directory'
+            });
+            continue;
+          }
           const st = fs.statSync(fullPath);
           if (!st.isFile()) continue;
           if (st.size > MAX_USER_THEME_JSON_BYTES) {
@@ -3740,6 +3815,7 @@ function loadUserThemesSlot() {
   return {
     themes,
     wallpaperDataUris: wpState.wallpaperDataUris,
+    wallpaperDigests: wpState.wallpaperDigests,
     parseErrors,
     count: themes.length
   };
@@ -7485,7 +7561,7 @@ function rebuildBundleIfNeeded(opts = {}) {
   }
 
   const userThemesSlot = SAFE_MODE
-    ? { themes: [], wallpaperDataUris: {}, parseErrors: [], count: 0 }
+    ? { themes: [], wallpaperDataUris: {}, wallpaperDigests: {}, parseErrors: [], count: 0 }
     : loadUserThemesSlot();
 
   const userCfg = SAFE_MODE ? {} : readJsonSafe(path.join(USER_DIR, 'config.json'), {});
@@ -7958,7 +8034,7 @@ function rebuildBundleIfNeeded(opts = {}) {
         userThemesSlot: {
           themes: userThemesSlot.themes,
           parseErrors: userThemesSlot.parseErrors,
-          wallpaperKeys: Object.keys(userThemesSlot.wallpaperDataUris)
+          wallpaperDigests: userThemesSlot.wallpaperDigests
         },
         metricsMode,
         tokenPricing,
@@ -8081,8 +8157,9 @@ function rebuildBundleIfNeeded(opts = {}) {
     installedEditors: [],
     updateStatus: null,
     userThemesSlot: {
-      themes: userThemesSlot.themes,
+      themes: userThemesSlot.themes.map(({ scopedCss: _s, wallpapers: _w, ...rest }) => rest),
       wallpaperDataUris: {},
+      wallpaperDigests: {},
       parseErrors: [],
       count: userThemesSlot.count
     },
