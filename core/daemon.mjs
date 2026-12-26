@@ -3726,7 +3726,59 @@ function parseAndDeriveSingleUserThemeFile(fullJsonPath, stem, displayFile, them
   return themeObj;
 }
 
+const DEFAULT_VIBE_USER_THEME_TEMPLATE_JSONC = `// ============================================================================
+// Chuanban v6.5 Backend Custom Sub-Theme Config Slot (100% official /theme JSONC compatible!)
+//
+// How to create & activate a custom sub-theme (or Vibe-Code one with AI):
+//   1. Duplicate & rename this file WITHOUT the leading "_" (e.g. "my-paper-light.jsonc").
+//      (Files starting with "_" are templates and ignored by the loader.)
+//   2. In ../config.json, set "preset": "my-sample-light" (or "darkPreset" for dark themes)
+//      and save -> hot-reloads in <1s! (Plugins may also call ctx.setLightPreset / ctx.setDarkPreset.)
+//   3. Click any top-bar classic icon in Settings > Appearance anytime to switch back.
+//   4. Optional L2 companion CSS: drop a matching "my-paper-light.css" beside it;
+//      it activates ONLY while that theme is selected and unloads with zero residual!
+// ============================================================================
+{
+  "id": "my-sample-light",
+  "label": "My Sample Light",
+  "mode": "light", // "light" or "dark"
+  "seeds": {
+    "background": "#F7F6F2",
+    "foreground": "#1F2328",
+    "primary": "#3B6E8C"
+  },
+  "syntax": {},
+  "x_chuanban": {
+    "zhLabel": "我的示例浅色",
+    "enLabel": "My Sample Light",
+    "typography": {
+      "proseMode": "editorial-serif" // "editorial-serif" or "native-sans"
+    }
+  }
+}
+`;
+
+let userThemesScaffoldSeeded = false;
+
+function ensureUserThemesSlotScaffoldOnce() {
+  if (userThemesScaffoldSeeded || SAFE_MODE || RUN_ONCE) return;
+  userThemesScaffoldSeeded = true;
+  try {
+    if (!fs.existsSync(USER_DIR)) return;
+    const themesDir = path.join(USER_DIR, 'themes');
+    const assetsDir = path.join(themesDir, 'assets');
+    const templatePath = path.join(themesDir, '_template.jsonc');
+    fs.mkdirSync(themesDir, { recursive: true });
+    fs.mkdirSync(assetsDir, { recursive: true });
+    if (!fs.existsSync(templatePath)) {
+      const tmpPath = `${templatePath}.tmp-${process.pid}-init`;
+      atomicWriteTextFileSync(tmpPath, templatePath, DEFAULT_VIBE_USER_THEME_TEMPLATE_JSONC);
+    }
+  } catch {}
+}
+
 function loadUserThemesSlot() {
+  ensureUserThemesSlotScaffoldOnce();
   const themes = [];
   const parseErrors = [];
   const wpState = { totalBytes: 0, wallpaperDataUris: {}, wallpaperDigests: {} };
@@ -3820,38 +3872,6 @@ function loadUserThemesSlot() {
     count: themes.length
   };
 }
-
-const DEFAULT_VIBE_USER_THEME_TEMPLATE_JSONC = `// ============================================================================
-// Chuanban v6.5 Extended Sub-Theme Template (100% compatible with official /theme JSONC!)
-//
-// How to create your own theme (or Vibe-Code one with AI in 10 seconds):
-//   1. Duplicate & rename this file WITHOUT the leading "_" (e.g. "my-paper-light.jsonc").
-//      (Files starting with "_" are templates and ignored by the loader.)
-//   2. Tell any AI: "Based on _template.jsonc, create a warm/cool light or dark theme JSON
-//      for me and save it in this folder."
-//   3. Save -> hot-reloads in <1s! Select it under Settings > Appearance > Extended Themes.
-//   4. Optional L2 sandbox CSS: drop a matching "my-paper-light.css" beside it;
-//      it activates ONLY while that theme is selected and unloads with zero residual!
-// ============================================================================
-{
-  "id": "my-sample-light",
-  "label": "My Sample Light",
-  "mode": "light", // "light" or "dark"
-  "seeds": {
-    "background": "#F7F6F2",
-    "foreground": "#1F2328",
-    "primary": "#3B6E8C"
-  },
-  "syntax": {},
-  "x_chuanban": {
-    "zhLabel": "我的示例浅色",
-    "enLabel": "My Sample Light",
-    "typography": {
-      "proseMode": "editorial-serif" // "editorial-serif" or "native-sans"
-    }
-  }
-}
-`;
 
 function ensureAndOpenUserThemesDir() {
   if (SAFE_MODE || RUN_ONCE) return { ok: false, reason: 'safe_or_once_mode' };
