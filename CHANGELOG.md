@@ -1,5 +1,12 @@
 # Changelog
 
+## [v6.5.1] - 2026-12-29 — Windows Unicode Local Browser Preview Fix (#112), Pixel-Calibrated `Orchestrator` 3-Color Vector Model Icon & Zero-Overhead Portal Isolation
+
+-   **Windows Non-ASCII / CJK Local File `"Open in Browser"` Fix** (Fixes [chuanban-antigravity-theme-patch#112](https://github.com/Anarcadia/chuanban-antigravity-theme-patch/issues/112) by `@dafeiyu201008` · `core/daemon.mjs`):
+    -   Replaces legacy ANSI-only `rundll32.exe url.dll,FileProtocolHandler` on non-ASCII `file:///` paths (which silently mis-decoded UTF-8 percent-encoded CJK/accented paths under non-UTF-8 system ACP codepages) with environment-variable-passed `$env:__AG_OPEN_TARGET` + Windows PowerShell Unicode `Invoke-Item -LiteralPath` (immune to `[]` wildcard expansion and shell metacharacter injection, strips `\\?\` extended-path prefixes, enforces a `15s` timeout without `-ExecutionPolicy Bypass`, and retains the zero-startup-delay `rundll32.exe` fast path for pure-ASCII paths alongside double `.html`/`.htm`/`.pdf`/`.svg` extension whitelist validation).
+-   **Pixel-Calibrated `Orchestrator` 3-Color Pure-Vector Model Menu Icon Backfill** (`core/runtime.js`):
+    -   Backfills the official 3-color interlocking `Orchestrator` emblem (Google/Gemini 4-color gradient orb + `#D97757` Claude terracotta crescent + `#10A37F` GPT emerald crescent) as an embedded `1.1 KB` pure-vector SVG (`viewBox="1.5 1.35 21 21"`, `display: block` baseline-strut elimination) in the model selector menu, dynamically sampling peer `Gemini` / `Claude` icon dimensions via transform-immune `getComputedStyle` and matching LCA DOM depth; automatically yields with zero duplicate icons if a future host build renders a native icon, with zero-overhead portal isolation (verified `0` streaming callbacks in `conversation-view` & Monaco autocomplete) and zero-residual cleanup.
+
 ## [v6.5.0] - 2026-12-26 — On-Demand L2 `user/themes/` Custom & Third-Party Sub-Theme Slot (#102), Official `/theme` JSONC 3→18 Seed Auto-Derivation & Zero-Residual Companion `.css`
 
 -   **L2 Custom & Third-Party Sub-Theme Slot (`user/themes/*.jsonc` + Zero-Residual Companion `.css` & On-Demand Selector)** (Fixes #102 by `@GuyunLuke` · `core/daemon.mjs`, `core/runtime.js`, `core/theme.css`):
