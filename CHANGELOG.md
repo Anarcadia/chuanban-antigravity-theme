@@ -1,5 +1,11 @@
 # Changelog
 
+## [v6.5.2] - 2026-12-30 — Fix `Orchestrator` Model Menu Icon Horizontal Shift Regression (`0.0px` Alignment on Antigravity `2.43.1`)
+
+-   **Reuse Native `14×14` Empty Icon Spacer on `Orchestrator` Model Menu Rows** (`core/runtime.js`):
+    -   Fixes a regression introduced in `v6.5.1` where Antigravity `2.43.1` renders bare `<img data-testid="model-selector-icon">` elements on peer `Gemini` / `Claude` rows (`hasDedicatedSlot === false`) while placing an empty `<span class="inline-block shrink-0" style="width: 14px; height: 14px;"></span>` spacer before `Orchestrator` titles (both submenu rows and direct `Orchestrator (Neon)/(Carbon)` rows). Requiring `hasDedicatedSlot === true` caused the icon guard to skip that native spacer and insert an extra sibling `<img>` after it, shifting the icon and title right by one full column (`20px`).
+    -   Tracks peer brand icon sibling index (`iconBranchIndex`) within the LCA flex row and adds `readIconBoxPx` / `isNativeIconPlaceholderSlot` so bare-icon menus reuse matching native square icon spacers (`10–32px`, `±4px` of peer icon) at the exact same sibling index while strictly excluding left radio-check indicator slots and thin non-icon spacers; verified `0.0px` horizontal and vertical alignment on live Antigravity `2.43.1` with zero-residual teardown.
+
 ## [v6.5.1] - 2026-12-29 — Windows Unicode Local Browser Preview Fix (#112), Pixel-Calibrated `Orchestrator` 3-Color Vector Model Icon & Zero-Overhead Portal Isolation
 
 -   **Windows Non-ASCII / CJK Local File `"Open in Browser"` Fix** (Fixes [chuanban-antigravity-theme-patch#112](https://github.com/Anarcadia/chuanban-antigravity-theme-patch/issues/112) by `@dafeiyu201008` · `core/daemon.mjs`):
