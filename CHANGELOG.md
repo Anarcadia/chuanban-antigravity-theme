@@ -1,5 +1,11 @@
 # Changelog
 
+## [v6.5.3] - 2027-01-02 — Fix Conversation-Page Cold-Boot `Orchestrator` Pill Icon & Native Padding Balance
+
+-   **Support Conversation-Nested Model Selector Trigger & Cold-Boot `Orchestrator` 3-Color Icon** (Synced from CN PR [chuanban-antigravity-theme-patch#113](https://github.com/Anarcadia/chuanban-antigravity-theme-patch/pull/113) by `@ghang` · `core/runtime.js`):
+    -   On Antigravity `2.43.1` conversation pages (`/c/...`), `[data-testid="model-selector-trigger"]` is nested inside `[data-testid="conversation-view"]`. Splits content-area ancestor guards (`ORCH_CONTENT_ANC_SEL`) so the trigger pill is safely observed while chat prose and streaming tokens remain 100% excluded with zero subtree callbacks.
+    -   Adds `DEFAULT_TRIGGER_ORCH_SPEC` (`14×14`, gated on the native pill class `[&:has(>[data-icon]:first-child)]`) so cold-booting directly into `Orchestrator` immediately mounts the 3-color vector icon without prior peer-model sampling, binds/cleans up `popstate` SPA navigation scans, and sets `data-icon=""` on the trigger icon to activate the native `pl-1.5` rounded pill left-padding balance.
+
 ## [v6.5.2] - 2026-12-30 — Fix `Orchestrator` Model Menu Icon Horizontal Shift Regression (`0.0px` Alignment on Antigravity `2.43.1`)
 
 -   **Reuse Native `14×14` Empty Icon Spacer on `Orchestrator` Model Menu Rows** (`core/runtime.js`):
